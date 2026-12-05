@@ -6,7 +6,7 @@ fi
 cd $PROJECT_DIR
 
 
-if cat env.sh | grep -q "PROJECT_DIR="; then
+if [ -f env.sh ] && grep -q "PROJECT_DIR=" env.sh; then
   . env.sh -no-auto
 else
   . starter.sh env -no-auto
@@ -58,7 +58,7 @@ title "Remove variable that should not be exposed"
 if [ -f src/terraform/build.tf ]; then
   # PARSING_STATE:
   # 0 = Before finding '# Fixed'
-  # 1 = Currently parsing 'echo_export' lines
+  # 1 = Currently parsing 'echo_export' or 'append_export' lines
   # 2 = Parsing complete (stop state)
   PARSING_STATE=0
 
@@ -75,14 +75,19 @@ if [ -f src/terraform/build.tf ]; then
 
     # --- State 1: Currently Parsing ---
     if [ "$PARSING_STATE" -eq 1 ]; then
-      if [[ "$LINE" =~ echo_export[[:space:]]+\"([^\"]+)\"[[:space:]]+\"([^\"]+)\"$ ]]; then
-        # BASH_REMATCH[1] holds the content of the first capture group (KEY)
-        KEY="${BASH_REMATCH[1]}"
-        # BASH_REMATCH[2] holds the content of the second capture group (VALUE)
-        VALUE="${BASH_REMATCH[2]}"
+      if [[ "$LINE" =~ ^[[:space:]]*(#[[:space:]]*)?(echo_export|append_export)[[:space:]]+\"([A-Za-z_][A-Za-z_0-9]*)\"[[:space:]]+\"([^\"]*)\"[[:space:]]*$ ]]; then
+        KEY="${BASH_REMATCH[3]}"
+        VALUE="${BASH_REMATCH[4]}"
+        # Only creation metadata may be read from commented declarations.
+        if [ -n "${BASH_REMATCH[1]}" ]; then
+          case "$KEY" in
+            OCI_STARTER_PARAMS|OCI_STARTER_VERSION|OCI_STARTER_CREATION_DATE) ;;
+            *) continue ;;
+          esac
+        fi
         # Output the required export command
         echo "export $KEY=\"$VALUE\""
-        export $KEY=$VALUE
+        export "$KEY=$VALUE"
       elif [[ "$LINE" =~ chmod ]]; then
         # Stop reading when a line does not match the expected pattern
         PARSING_STATE=2
@@ -107,6 +112,11 @@ if [ "$TF_VAR_OCI_STARTER_PARAMS" != "" ]; then
   OCI_STARTER_PARAMS=$TF_VAR_OCI_STARTER_PARAMS
 fi
 
+if [ -z "$OCI_STARTER_PARAMS" ]; then
+  echo "ERROR: OCI_STARTER_PARAMS is missing. Cannot determine upgrade parameters."
+  exit 1
+fi
+
 PARAM_LIST=""
 
 IFS=','
@@ -121,6 +131,11 @@ do
   fi
 done
 PARAM_LIST=`echo $PARAM_LIST|sed 's/&$//'`
+
+if [ -z "$PARAM_LIST" ]; then
+  echo "ERROR: No upgrade parameter values found. Refusing to download an unconfigured project."
+  exit 1
+fi
 
 title "Call OCI Starter Website to get the latest OCI starter script with the same parameters"
 echo "curl -k https://www.ocistarter.com/app/zip?$PARAM_LIST"
@@ -264,7 +279,3 @@ case $yn in
          ;;
 esac
 echo "./starter.sh build"
-
-
-
-

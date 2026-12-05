@@ -47,11 +47,15 @@ process_terraform_tfvars() {
     if [ "$1" == "create_sh" ]; then
         if [[ "$PROJECT_DIR" != */terraform_common ]] && [ -f $TERRAFORM_COMMON_DIR/target/tf_vars.sh ]; then
             # Start from GROUP_COMMON if it exist and overwrite the values
-            cp $TERRAFORM_COMMON_DIR/target/tf_vars.sh $TARGET_DIR/tf_vars.sh
+            cp $TERRAFORM_COMMON_DIR/target/tf_vars.sh $TARGET_DIR/tf_vars.sh || return 1
+            # Remove the inherited prefix before saving this project's value.
+            sed -E '/^[[:space:]]*export[[:space:]]+TF_VAR_prefix=/d' "$TARGET_DIR/tf_vars.sh" > "$TARGET_DIR/tf_vars.tmp" || return 1
+            mv "$TARGET_DIR/tf_vars.tmp" "$TARGET_DIR/tf_vars.sh" || return 1
         else
             echo "# Generated from terraform.tfvars ($TF_VAR_prefix)" > $TARGET_DIR/tf_vars.sh
         fi
-        chmod +x $TARGET_DIR/tf_vars.sh        
+        printf 'export TF_VAR_prefix=%q\n' "$TF_VAR_prefix" >> "$TARGET_DIR/tf_vars.sh"
+        chmod +x $TARGET_DIR/tf_vars.sh
     fi
     # Read the file line by line, ignoring comments and empty lines
     while read -r line; do
@@ -62,6 +66,7 @@ process_terraform_tfvars() {
         else
             key="${line%%=*}"
             value="${line#*=}"
+            key=$(echo "$key" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')
             # Remove quotes from the value if present (e.g., "value" or 'value')
             value=$(echo "$value" | sed -E "s/^['\"](.*)['\"]$/\1/")
             # Check if key and value are not empty
@@ -69,10 +74,16 @@ process_terraform_tfvars() {
                 key_name="TF_VAR_${key}"
                 if [ "$1" == "create_sh" ]; then
                     # Save the value after all 4 steps
-                    if [ "$key_name" != "TF_VAR_public_ip_filters" ]; then
+                    if [ "$key_name" = "TF_VAR_prefix" ]; then
+                        : # Already saved above, including profile and group overrides.
+                    elif [ "$key_name" != "TF_VAR_public_ip_filters" ]; then
                         sed "s/export ${key_name}=.*/# ${key_name} overwritten/" $TARGET_DIR/tf_vars.sh > $TARGET_DIR/tf_vars.tmp 
                         mv $TARGET_DIR/tf_vars.tmp $TARGET_DIR/tf_vars.sh                    
-                        printf 'export %s="%s"\n' "${key_name}" "${!key_name}" >> $TARGET_DIR/tf_vars.sh
+                        if [ "$key_name" = "TF_VAR_dns_other_names" ]; then
+                            printf 'export %s=%q\n' "${key_name}" "${!key_name}" >> $TARGET_DIR/tf_vars.sh
+                        else
+                            printf 'export %s="%s"\n' "${key_name}" "${!key_name}" >> $TARGET_DIR/tf_vars.sh
+                        fi
                     else
                         printf '# public_ip_filters skipped\n' >> $TARGET_DIR/tf_vars.sh
                     fi
@@ -103,6 +114,9 @@ elif [ -f $TERRAFORM_COMMON_DIR/target/tf_env.sh ]; then
 else
     auto_echo "1 SKIP    \$PROJECT_DIR/target/tf_env.sh         Terraform apply"
 fi 
+# Default to the project directory name; explicit settings below can override it.
+export TF_VAR_prefix="${PROJECT_DIR##*/}"
+
 # 2. terraform.tfvars
 auto_echo "2         terraform.tfvars                      Project"  
 process_terraform_tfvars read
@@ -124,8 +138,14 @@ else
     auto_echo "4 SKIP    terraform_common_env.sh               Group of Projects" 
 fi
 
+# Kubernetes prefixes must be lowercase names with at most 63 characters.
+if [ "${#TF_VAR_prefix}" -gt 63 ] ||
+    ! [[ "$TF_VAR_prefix" =~ ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$ ]]; then
+    error_exit "Not a valid Kubernetes prefix: $TF_VAR_prefix; rename the project directory or configure prefix explicitly in terraform.tfvars"
+fi
+
 # Generate $TARGET_DIR/tf_vars.sh from terraform.tfvars with the __TO_FILL__ values found above
-process_terraform_tfvars create_sh
+process_terraform_tfvars create_sh || return 1
 
 # Check commands that are typically missing
 if ! command -v jq &> /dev/null; then

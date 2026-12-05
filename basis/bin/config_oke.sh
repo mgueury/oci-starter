@@ -70,7 +70,7 @@ if [ ! -f $KUBECONFIG ]; then
             exit_on_error "Restart cert-manager with Gateway API enabled"
         fi
         cp src/oke/tls/gateway-tls.yaml ${TARGET_OKE}/gateway-tls.yaml
-        file_replace_variables${TARGET_OKE}/gateway-tls.yaml
+        file_replace_variables ${TARGET_OKE}/gateway-tls.yaml
         kubectl apply -f ${TARGET_OKE}/gateway-tls.yaml
         exit_on_error "Apply OKE TLS resources"
 

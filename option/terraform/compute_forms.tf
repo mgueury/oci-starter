@@ -91,6 +91,10 @@ resource oci_core_instance starter_compute {
     memory_in_gbs = "16"
   }
   
+  instance_options {
+    are_legacy_imds_endpoints_disabled = true
+  }
+
   create_vnic_details {
     subnet_id                 = data.oci_core_subnet.starter_web_subnet.id
     display_name              = "Primaryvnic"    

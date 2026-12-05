@@ -6,6 +6,11 @@ if [ "$PROJECT_DIR" == "" ]; then
     exit 1
 fi
 
+# Use the selected OCI CLI profile for Terraform too.
+if [ -n "$OCI_CLI_PROFILE" ]; then
+    export OCI_CONFIG_FILE_PROFILE="$OCI_CLI_PROFILE"
+fi
+
 if [ "$BIN_DIR" == "" ]; then
     export BIN_DIR=$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )
 fi
@@ -27,6 +32,40 @@ export ARG3=$3
 acquire_build_lock() {
     build_lock_acquire "$1" || exit 1
     build_lock_register_cleanup
+}
+
+# -- git_commit_before_build ------------------------------------------------
+# Save the project before deployment without including sibling projects in a
+# parent repository. Respect Git ignore rules and the configured commit hooks.
+git_commit_before_build() {
+    local changes conflicts
+
+    if ! command -v git >/dev/null 2>&1; then
+        echo "Git checkpoint skipped: git is not installed."
+        return 0
+    fi
+    if [ "$(git -C "$PROJECT_DIR" rev-parse --is-inside-work-tree 2>/dev/null)" != "true" ]; then
+        echo "Git checkpoint skipped: project is not in a Git repository."
+        return 0
+    fi
+
+    changes=$(git -C "$PROJECT_DIR" status --porcelain --untracked-files=normal -- .) || return 1
+    if [ -z "$changes" ]; then
+        echo "Git checkpoint skipped: no project changes."
+        return 0
+    fi
+
+    conflicts=$(git -C "$PROJECT_DIR" diff --name-only --diff-filter=U -- .) || return 1
+    if [ -n "$conflicts" ]; then
+        echo "ERROR: resolve Git conflicts before deploying."
+        exit 1
+    fi
+
+    echo "Committing project changes before deployment."
+    git -C "$PROJECT_DIR" add -A -- . || return 1
+    if ! git -C "$PROJECT_DIR" commit --only -m "OCI Starter checkpoint before deployment" -- .; then
+        echo "WARNING: Git commit failed"
+    fi
 }
 
 if [ -z $ARG1 ]; then
@@ -82,6 +121,7 @@ elif [ "$ARG1" == "help" ]; then
 
 elif [ "$ARG1" == "build" ]; then
     acquire_build_lock "build"
+    git_commit_before_build || exit 1
     if [ "$ARG2" == "app" ] || [ ! -d "${PROJECT_DIR}/src/terraform" ]; then
         . ./starter.sh env -silent
         build_deploy_apps
@@ -170,6 +210,7 @@ elif [ "$ARG1" == "destroy_build" ]; then
     mkdir -p $TARGET_DIR/logs
 
     # Build
+    git_commit_before_build || exit 1    
     LOG_NAME=$TARGET_DIR/logs/build.${DATE_POSTFIX}.log
     ln -sf $LOG_NAME $TARGET_DIR/build.log  
     $BIN_DIR/build_all.sh ${@:2} 2>&1 | tee $LOG_NAME
@@ -214,8 +255,10 @@ elif [ "$ARG1" == "generate" ]; then
 elif [ "$ARG1" == "deploy" ]; then
     acquire_build_lock "deploy"
     if [ "$ARG2" == "compute" ]; then
+        git_commit_before_build || exit 1
         $BIN_DIR/deploy_compute.sh
     elif [ "$ARG2" == "bastion" ]; then
+        git_commit_before_build || exit 1
         $BIN_DIR/deploy_bastion.sh
     else 
         echo "Unknown command: $ARG1 $ARG2"

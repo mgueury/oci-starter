@@ -45,7 +45,7 @@ resource "oci_opensearch_opensearch_cluster" "starter_opensearch" {
   subnet_compartment_id              = local.lz_network_cmp_ocid
   subnet_id                          = data.oci_core_subnet.starter_db_subnet.id
   vcn_compartment_id                 = local.lz_network_cmp_ocid
-  vcn_id                             = data.oci_core_vcn.starter_vcn.id
+  vcn_id                             = local.network_vcn.id
 
   // security_mode                     = "ENFORCING"
   // security_master_user_name         = var.security_master_user_name

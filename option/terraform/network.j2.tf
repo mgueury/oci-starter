@@ -47,14 +47,14 @@ resource "oci_core_internet_gateway" "starter_internet_gateway" {
 
     compartment_id = local.lz_network_cmp_ocid
     display_name   = "${var.prefix}-internet-gateway"
-    vcn_id         = data.oci_core_vcn.starter_vcn.id
+    vcn_id         = local.network_vcn.id
     freeform_tags  = local.freeform_tags
 }
 
 resource "oci_core_default_route_table" "default_route_table" {
     count = var.vcn_ocid == null ? 1 : 0
 
-    manage_default_resource_id = data.oci_core_vcn.starter_vcn.default_route_table_id
+    manage_default_resource_id = local.network_vcn.default_route_table_id
     display_name               = "DefaultRouteTable"
 
     route_rules {
@@ -72,11 +72,11 @@ resource "oci_core_subnet" "starter_web_subnet" {
     cidr_block        = local.cidr_web_subnet
     display_name      = "${var.prefix}-web-subnet"
     dns_label         = "${var.prefix}web"
-    security_list_ids = [data.oci_core_vcn.starter_vcn.default_security_list_id, oci_core_security_list.starter_security_list[0].id]
+    security_list_ids = [local.network_vcn.default_security_list_id, oci_core_security_list.starter_security_list[0].id]
     compartment_id    = local.lz_network_cmp_ocid
-    vcn_id            = data.oci_core_vcn.starter_vcn.id
-    route_table_id    = data.oci_core_vcn.starter_vcn.default_route_table_id
-    dhcp_options_id   = data.oci_core_vcn.starter_vcn.default_dhcp_options_id
+    vcn_id            = local.network_vcn.id
+    route_table_id    = local.network_vcn.default_route_table_id
+    dhcp_options_id   = local.network_vcn.default_dhcp_options_id
     freeform_tags     = local.freeform_tags
 }
 
@@ -87,11 +87,11 @@ resource "oci_core_subnet" "starter_app_subnet" {
     cidr_block        = local.cidr_app_subnet
     display_name      = "${var.prefix}-app-subnet"
     dns_label         = "${var.prefix}app"
-    security_list_ids = [data.oci_core_vcn.starter_vcn.default_security_list_id, oci_core_security_list.starter_security_list[0].id]
+    security_list_ids = [local.network_vcn.default_security_list_id, oci_core_security_list.starter_security_list[0].id]
     compartment_id    = local.lz_network_cmp_ocid
-    vcn_id            = data.oci_core_vcn.starter_vcn.id
+    vcn_id            = local.network_vcn.id
     route_table_id    = oci_core_route_table.starter_route_private[0].id
-    dhcp_options_id   = data.oci_core_vcn.starter_vcn.default_dhcp_options_id
+    dhcp_options_id   = local.network_vcn.default_dhcp_options_id
     freeform_tags     = local.freeform_tags
     prohibit_public_ip_on_vnic = true
 }
@@ -103,11 +103,11 @@ resource "oci_core_subnet" "starter_db_subnet" {
     cidr_block        = local.cidr_db_subnet
     display_name      = "${var.prefix}-db-subnet"
     dns_label         = "${var.prefix}db"
-    security_list_ids = [data.oci_core_vcn.starter_vcn.default_security_list_id, oci_core_security_list.starter_security_list[0].id]
+    security_list_ids = [local.network_vcn.default_security_list_id, oci_core_security_list.starter_security_list[0].id]
     compartment_id    = local.lz_network_cmp_ocid
-    vcn_id            = data.oci_core_vcn.starter_vcn.id
+    vcn_id            = local.network_vcn.id
     route_table_id    = oci_core_route_table.starter_route_private[0].id
-    dhcp_options_id   = data.oci_core_vcn.starter_vcn.default_dhcp_options_id
+    dhcp_options_id   = local.network_vcn.default_dhcp_options_id
     freeform_tags     = local.freeform_tags
     prohibit_public_ip_on_vnic = true
 }
@@ -116,7 +116,7 @@ resource "oci_core_security_list" "starter_security_list" {
     count = var.vcn_ocid == null ? 1 : 0
 
     compartment_id = local.lz_network_cmp_ocid
-    vcn_id         = data.oci_core_vcn.starter_vcn.id
+    vcn_id         = local.network_vcn.id
     display_name   = "${var.prefix}-security-list"
 
     dynamic "ingress_security_rules" {
@@ -348,7 +348,7 @@ resource "oci_core_nat_gateway" "starter_nat_gateway" {
     count = var.vcn_ocid == null ? 1 : 0
 
     compartment_id = local.lz_network_cmp_ocid
-    vcn_id         = data.oci_core_vcn.starter_vcn.id
+    vcn_id         = local.network_vcn.id
     display_name   = "${var.prefix}-nat-gateway"
     freeform_tags  = local.freeform_tags
 }
@@ -361,7 +361,7 @@ resource "oci_core_service_gateway" "starter_service_gateway" {
     services {
         service_id = data.oci_core_services.all_services.services[0]["id"]
     }
-    vcn_id         = data.oci_core_vcn.starter_vcn.id
+    vcn_id         = local.network_vcn.id
 
     display_name   = "${var.prefix}-service-gateway"
     freeform_tags  = local.freeform_tags
@@ -372,7 +372,7 @@ resource "oci_core_route_table" "starter_route_private" {
     count = var.vcn_ocid == null ? 1 : 0
 
     compartment_id = local.lz_network_cmp_ocid
-    vcn_id         = data.oci_core_vcn.starter_vcn.id
+    vcn_id         = local.network_vcn.id
     display_name   = "${var.prefix}-route-private"
 
     route_rules {
@@ -402,4 +402,17 @@ data "oci_core_subnet" "starter_app_subnet" {
 
 data "oci_core_subnet" "starter_db_subnet" {
     subnet_id = var.db_subnet_ocid == null ? oci_core_subnet.starter_db_subnet[0].id : var.db_subnet_ocid
+}
+
+# Use managed resource attributes directly so metadata updates do not defer
+# network lookups and make stable IDs unknown to downstream resources.
+locals {
+    network_vcn = {
+        id = var.vcn_ocid == null ? oci_core_vcn.starter_vcn[0].id : var.vcn_ocid
+        default_route_table_id = var.vcn_ocid == null ? oci_core_vcn.starter_vcn[0].default_route_table_id : data.oci_core_vcn.starter_vcn.default_route_table_id
+        default_security_list_id = var.vcn_ocid == null ? oci_core_vcn.starter_vcn[0].default_security_list_id : data.oci_core_vcn.starter_vcn.default_security_list_id
+        default_dhcp_options_id = var.vcn_ocid == null ? oci_core_vcn.starter_vcn[0].default_dhcp_options_id : data.oci_core_vcn.starter_vcn.default_dhcp_options_id
+    }
+    network_web_subnet_id = var.web_subnet_ocid == null ? oci_core_subnet.starter_web_subnet[0].id : var.web_subnet_ocid
+    network_db_subnet_id = var.db_subnet_ocid == null ? oci_core_subnet.starter_db_subnet[0].id : var.db_subnet_ocid
 }

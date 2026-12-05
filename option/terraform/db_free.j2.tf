@@ -18,6 +18,10 @@ resource "oci_core_instance" "starter_db_free" {
     # baseline_ocpu_utilization = "BASELINE_1_8"
   }
 
+  instance_options {
+    are_legacy_imds_endpoints_disabled = true
+  }
+
   create_vnic_details {
     subnet_id                 = data.oci_core_subnet.starter_db_subnet.id
     display_name              = "Primaryvnic"

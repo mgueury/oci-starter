@@ -98,7 +98,7 @@ locals {
 resource "oci_core_security_list" "starter_seclist_lb" {
   count = local.create_oke ? 1 : 0
   compartment_id = local.lz_network_cmp_ocid
-  vcn_id         = data.oci_core_vcn.starter_vcn.id
+  vcn_id         = local.network_vcn.id
   display_name   = "${var.prefix}-seclist-lb"
 
   ingress_security_rules {
@@ -131,7 +131,7 @@ resource "oci_core_security_list" "starter_seclist_lb" {
 resource "oci_core_security_list" "starter_seclist_node" {
   count = local.create_oke ? 1 : 0
   compartment_id = local.lz_network_cmp_ocid
-  vcn_id         = data.oci_core_vcn.starter_vcn.id
+  vcn_id         = local.network_vcn.id
   display_name   = "${var.prefix}-seclist-node"
 
   egress_security_rules {
@@ -277,7 +277,7 @@ resource "oci_core_security_list" "starter_seclist_node" {
 resource oci_core_security_list starter_seclist_api {
   count = local.create_oke ? 1 : 0
   compartment_id = local.lz_network_cmp_ocid
-  vcn_id         = data.oci_core_vcn.starter_vcn.id
+  vcn_id         = local.network_vcn.id
   display_name   = "${var.prefix}-seclist-api"
 
   egress_security_rules {
@@ -358,13 +358,13 @@ resource "oci_core_subnet" "starter_nodepool_subnet" {
   availability_domain = data.oci_identity_availability_domain.ad1.name
   cidr_block          = local.oke_cidr_nodepool
   compartment_id      = local.lz_network_cmp_ocid
-  vcn_id              = data.oci_core_vcn.starter_vcn.id
+  vcn_id              = local.network_vcn.id
 
   # Provider code tries to maintain compatibility with old versions.
-  # security_list_ids = [oci_core_security_list.starter_seclist_node[0].id,data.oci_core_vcn.starter_vcn.default_security_list_id,oci_core_security_list.starter_security_list.id]
-  security_list_ids = [oci_core_security_list.starter_seclist_node[0].id,data.oci_core_vcn.starter_vcn.default_security_list_id]
+  # security_list_ids = [oci_core_security_list.starter_seclist_node[0].id,local.network_vcn.default_security_list_id,oci_core_security_list.starter_security_list.id]
+  security_list_ids = [oci_core_security_list.starter_seclist_node[0].id,local.network_vcn.default_security_list_id]
   display_name      = "${var.prefix}-oke-nodepool-subnet"
-  route_table_id    = data.oci_core_vcn.starter_vcn.default_route_table_id
+  route_table_id    = local.network_vcn.default_route_table_id
 
   freeform_tags = local.freeform_tags
 }
@@ -374,13 +374,13 @@ resource "oci_core_subnet" "starter_lb_subnet" {
   #Required
   cidr_block          = local.oke_cidr_loadbalancer
   compartment_id      = local.lz_network_cmp_ocid
-  vcn_id              = data.oci_core_vcn.starter_vcn.id
+  vcn_id              = local.network_vcn.id
 
   # Provider code tries to maintain compatibility with old versions.
-  # security_list_ids = [data.oci_core_vcn.starter_vcn.default_security_list_id, oci_core_security_list.starter_security_list.id]
-  security_list_ids = [data.oci_core_vcn.starter_vcn.default_security_list_id,oci_core_security_list.starter_seclist_lb[0].id]
+  # security_list_ids = [local.network_vcn.default_security_list_id, oci_core_security_list.starter_security_list.id]
+  security_list_ids = [local.network_vcn.default_security_list_id,oci_core_security_list.starter_seclist_lb[0].id]
   display_name      = "${var.prefix}-oke-lb-subnet"
-  route_table_id    = data.oci_core_vcn.starter_vcn.default_route_table_id
+  route_table_id    = local.network_vcn.default_route_table_id
 
 
   freeform_tags     = local.freeform_tags
@@ -391,13 +391,13 @@ resource "oci_core_subnet" "starter_api_subnet" {
   #Required
   cidr_block          = local.oke_cidr_api
   compartment_id      = local.lz_network_cmp_ocid
-  vcn_id              = data.oci_core_vcn.starter_vcn.id
+  vcn_id              = local.network_vcn.id
 
   # Provider code tries to maintain compatibility with old versions.
-  # security_list_ids = [oci_core_security_list.starter_seclist_api[0].id,data.oci_core_vcn.starter_vcn.default_security_list_id,oci_core_security_list.starter_security_list.id]
-  security_list_ids = [oci_core_security_list.starter_seclist_api[0].id,data.oci_core_vcn.starter_vcn.default_security_list_id]
+  # security_list_ids = [oci_core_security_list.starter_seclist_api[0].id,local.network_vcn.default_security_list_id,oci_core_security_list.starter_security_list.id]
+  security_list_ids = [oci_core_security_list.starter_seclist_api[0].id,local.network_vcn.default_security_list_id]
   display_name      = "${var.prefix}-oke-api-subnet"
-  route_table_id    = data.oci_core_vcn.starter_vcn.default_route_table_id
+  route_table_id    = local.network_vcn.default_route_table_id
 
 
   freeform_tags     = local.freeform_tags
@@ -409,12 +409,12 @@ resource "oci_core_subnet" "starter_pod_subnet" {
   #Required
   cidr_block          = "10.0.40.0/24"
   compartment_id      = local.lz_network_cmp_ocid
-  vcn_id              = data.oci_core_vcn.starter_vcn.id
+  vcn_id              = local.network_vcn.id
 
   # Provider code tries to maintain compatibility with old versions.
-  security_list_ids = [data.oci_core_vcn.starter_vcn.default_security_list_id, oci_core_security_list.starter_security_list.id]
+  security_list_ids = [local.network_vcn.default_security_list_id, oci_core_security_list.starter_security_list.id]
   display_name      = "${var.prefix}-oke-pod-subnet"
-  route_table_id    = data.oci_core_vcn.starter_vcn.default_route_table_id
+  route_table_id    = local.network_vcn.default_route_table_id
   freeform_tags     = local.freeform_tags
 }
 */
@@ -428,7 +428,7 @@ resource "oci_containerengine_cluster" "starter_oke" {
   compartment_id     = local.lz_app_cmp_ocid
   kubernetes_version = local.oke_latest_stable_version
   name               = "${var.prefix}-oke"
-  vcn_id             = data.oci_core_vcn.starter_vcn.id
+  vcn_id             = local.network_vcn.id
   type               = "ENHANCED_CLUSTER"
 
   #Optional
@@ -495,6 +495,8 @@ resource "oci_containerengine_node_pool" "starter_node_pool" {
   }
 
   node_config_details {
+    freeform_tags = local.freeform_tags
+    
     #Required
     placement_configs {
       #Required

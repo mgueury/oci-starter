@@ -149,7 +149,8 @@ locals {
   freeform_tags = {
     group = local.group_name
     app_prefix = var.prefix
-    # 3s_not_stop = "-"
+    # Start with a number and need ""
+    # "3s_no_stop" = "k8s-demo"    
     path = path.cwd
   }
   
