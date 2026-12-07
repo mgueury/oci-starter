@@ -68,6 +68,7 @@ resource "oci_core_instance" "starter_bastion" {
     memory_in_gbs = var.instance_shape_config_memory_in_gbs
   }
 
+  # Disable IDMS V1
   instance_options {
     are_legacy_imds_endpoints_disabled = true
   }
@@ -78,11 +79,6 @@ resource "oci_core_instance" "starter_bastion" {
     assign_public_ip          = true
     assign_private_dns_record = true
     hostname_label            = "${var.prefix}-bastion"
-  }
-
-  # Disable IDMS V1
-  instance_options {
-    are_legacy_imds_endpoints_disabled = true
   }
 
   metadata = {
