@@ -96,7 +96,7 @@ resource oci_core_instance starter_compute {
   }
 
   create_vnic_details {
-    subnet_id                 = data.oci_core_subnet.starter_web_subnet.id
+    subnet_id                 = local.network_web_subnet_id
     display_name              = "Primaryvnic"    
     assign_public_ip          = "true"
     hostname_label            = "${var.prefix}-compute"

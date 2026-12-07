@@ -1,11 +1,17 @@
 import curses
-import subprocess
-import os
+from pathlib import Path
+import sys
+
+metadata_menu = ("Metadata", [
+    ("Export     - Download catalog metadata", "./starter.sh metadata export_from_db"),
+    ("Import     - Replace catalog metadata from local files", "./starter.sh metadata import_in_db")
+])
 
 normal_menu = [
     ("Build", [
         ("Build    - Build and deploy all", "./starter.sh build"), 
         ("Destroy  - Destroy all",          "./starter.sh destroy"),
+        ("Cleanup  - Delete destroy archives and Terraform cache", "./starter.sh cleanup"),
         ("Log      - Show last build log",  "cat target/build.log")
     ]),
     ("Other", [
@@ -19,6 +25,7 @@ advanced_menu = [
     ("Build", [
         ("Build      - Build and deploy all", "./starter.sh build"), 
         ("Destroy    - Destroy all",          "./starter.sh destroy"),
+        ("Cleanup    - Delete destroy archives and Terraform cache", "./starter.sh cleanup"),
         ("Log        - Show last build log",  "cat target/build.log")
     ]),
     ("Resource Manager", [
@@ -40,6 +47,7 @@ advanced_menu = [
         ("Apply      - Terraform Apply",      "./starter.sh terraform apply"),
         ("Destroy    - Terraform Destroy",    "./starter.sh terraform destroy")
     ]),                
+    metadata_menu,
     ("Other", [
         ("Env        - Set Environment variables", "./starter.sh env"), 
         ("Help", "./starter.sh help"), 
@@ -122,28 +130,18 @@ def main(stdscr):
                 elif selected_command == "Advanced":
                     resetMenu( advanced_menu )
                 elif selected_item[1]:
-                    command_path = selected_item[1][current_subitem][1]
-                    curses.endwin()
-                    try:
-                        print(f"Command: {command_path}")
-                        # Write the command to a file and execute via bash to avoid issue with the terminal prompt
-                        with open(f"{os.environ['TARGET_DIR']}/command.txt", "w") as f:
-                            f.write(command_path)
-                        # subprocess.run(["bash", "-c", command_path], check=True)
-                    except subprocess.CalledProcessError as e:
-                        print(f"Error executing {command_path}: {e}")
-                    except FileNotFoundError:
-                        print(f"Error: {command_path} not found")
-                    break
+                    return selected_command
 
             elif key == 27: # ESC
                 break
-    except:
+    except curses.error:
         print( "WARNING - screen too small", flush=True )
         print( "-> HELP", flush=True )
-        with open(f"{os.environ['TARGET_DIR']}/command.txt", "w") as f:
-            f.write("./starter.sh help")
+        return "./starter.sh help"
 
 if __name__ == "__main__":
-    curses.wrapper(main)
+    command = curses.wrapper(main)
+    if command:
+        print(f"Command: {command}", flush=True)
+        Path(sys.argv[1]).write_text(command)
 

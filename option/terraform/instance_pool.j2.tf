@@ -1,7 +1,7 @@
 resource "oci_load_balancer" "starter_pool_lb" {
   shape          = "flexible"
   compartment_id = local.lz_app_cmp_ocid
-  subnet_ids = [ data.oci_core_subnet.starter_web_subnet.id ]
+  subnet_ids = [ local.network_web_subnet_id ]
   shape_details {
     #Required
     minimum_bandwidth_in_mbps = 10

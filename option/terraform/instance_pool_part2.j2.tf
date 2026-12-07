@@ -36,7 +36,7 @@ resource "oci_core_instance_configuration" "starter_instance_configuration" {
         }
 
         create_vnic_details {
-            subnet_id                 = data.oci_core_subnet.starter_app_subnet.id
+            subnet_id                 = local.network_app_subnet_id
             display_name              = "Primaryvnic"
             assign_public_ip          = false
             assign_private_dns_record = true
@@ -82,7 +82,7 @@ resource "oci_core_instance_pool" "starter_instance_pool" {
 
   placement_configurations {
     availability_domain = local.availability_domain_name
-    primary_subnet_id = data.oci_core_subnet.starter_app_subnet.id
+    primary_subnet_id = local.network_app_subnet_id
   }
 
   load_balancers {

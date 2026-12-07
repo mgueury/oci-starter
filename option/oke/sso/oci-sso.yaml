@@ -29,14 +29,16 @@ spec:
         image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.0
         args:
         - --provider=oidc
-        - --oidc-issuer-url=##TF_VAR_idcs_url##
+        - --oidc-issuer-url=##IDCS_URL##
         # OCI Identity Domains returns the shared identity.oraclecloud.com
         # issuer from a tenant-specific, TLS-validated discovery endpoint.
         - --insecure-oidc-skip-issuer-verification=true
         # OCI can set email_verified=false even after a successful login. This
         # installation intentionally permits every authenticated user.
         - --insecure-oidc-allow-unverified-email=true
-        - --redirect-url=https://##TF_VAR_dns_name##/oauth2/callback
+        # Resolve an absolute callback from the validated request hostname.
+        # Keep host-only __Host cookies separate for each published hostname.
+        - --redirect-url=/oauth2/callback
         - --scope=openid profile email
         - --email-domain=*
         # Envoy ext_authz permits the original application request only on 200.
@@ -51,7 +53,11 @@ spec:
         - --cookie-refresh=1h
         - --cookie-expire=8h
         - --whitelist-domain=##TF_VAR_dns_name##
+        - --whitelist-domain=##TF_VAR_open_webui_hostname##
         - --skip-provider-button=true
+        # Starter REST endpoints return an authentication error to API clients.
+        # Browser page requests still use the gateway's sign-in redirect.
+        - --api-route=^/[^/]+/app(/|$)
         env:
         - name: OAUTH2_PROXY_CLIENT_ID
           valueFrom:
@@ -135,9 +141,12 @@ spec:
   - to:
     - operation:
         notPaths:
+        - /public*
         - /oauth2/*
         - /healthz
         - /ready
+        # Only the public ACME challenge path bypasses SSO for certificate issuance.
+        - /.well-known/acme-challenge/*
 ---
 apiVersion: networking.istio.io/v1alpha3
 kind: EnvoyFilter
@@ -174,7 +183,9 @@ spec:
               function envoy_on_request(handle)
                 local headers = handle:headers()
                 local path = headers:get(":path") or "/"
+                if string.sub(path, 1, 7) == "/public" then return end
                 if string.sub(path, 1, 8) == "/oauth2/" then return end
+                if string.sub(path, 1, 28) == "/.well-known/acme-challenge/" then return end
                 local accept = headers:get("accept") or ""
                 if not string.find(accept, "text/html", 1, true) then return end
                 local cookie = headers:get("cookie") or ""

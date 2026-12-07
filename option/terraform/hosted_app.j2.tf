@@ -97,7 +97,7 @@ resource "oci_generative_ai_hosted_application" "starter_rest_hosted_application
 
     outbound_networking_config {
       network_mode     = "CUSTOM"
-      custom_subnet_id = data.oci_core_subnet.starter_app_subnet.id
+      custom_subnet_id = local.network_app_subnet_id
     }
   }
 
@@ -143,7 +143,7 @@ resource "oci_generative_ai_hosted_application" "starter_ui_hosted_application" 
 
     outbound_networking_config {
       network_mode     = "CUSTOM"
-      custom_subnet_id = data.oci_core_subnet.starter_app_subnet.id
+      custom_subnet_id = local.network_app_subnet_id
     }
   }
 
@@ -208,7 +208,7 @@ resource "oci_generative_ai_hosted_application" "starter_mcp_hosted_application"
 
     outbound_networking_config {
       network_mode     = "CUSTOM"
-      custom_subnet_id = data.oci_core_subnet.starter_app_subnet.id
+      custom_subnet_id = local.network_app_subnet_id
     }
   }
 

@@ -12,6 +12,7 @@ if [ "$ACTION" != "start" ] && [ "$ACTION" != "stop" ] && [ "$ACTION" != "list" 
   error_exit "stop_start.sh ACTION unknown ($ACTION): stop / start / list"
 fi  
 
+# -- loop_resource -----------------------------------------------------------
 function loop_resource() {
     RESOURCE_TYPE=$1
     for OCID in `cat $STATE_FILE | jq -r ".resources[] | select(.type==\"$RESOURCE_TYPE\" and .mode==\"managed\") | .instances[].attributes.id"`;

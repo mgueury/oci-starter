@@ -18,6 +18,7 @@ spec:
           - name: oke-gateway
             namespace: gateway
             kind: Gateway
+            sectionName: http
           serviceType: ClusterIP
 ---
 apiVersion: cert-manager.io/v1

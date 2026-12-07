@@ -4,6 +4,7 @@ cd $SCRIPT_DIR
 
 . $HOME/compute/shared_compute.sh
 
+# -- help --------------------------------------------------------------------
 help() {
     echo "List of Apps:"
     cd $HOME/app

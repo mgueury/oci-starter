@@ -393,15 +393,15 @@ data "oci_core_vcn" "starter_vcn" {
 }
 
 data "oci_core_subnet" "starter_web_subnet" {
-    subnet_id = var.web_subnet_ocid == null ? oci_core_subnet.starter_web_subnet[0].id : var.web_subnet_ocid
+    subnet_id = local.network_web_subnet_id
 }
 
 data "oci_core_subnet" "starter_app_subnet" {
-    subnet_id = var.app_subnet_ocid == null ? oci_core_subnet.starter_app_subnet[0].id : var.app_subnet_ocid
+    subnet_id = local.network_app_subnet_id
 }
 
 data "oci_core_subnet" "starter_db_subnet" {
-    subnet_id = var.db_subnet_ocid == null ? oci_core_subnet.starter_db_subnet[0].id : var.db_subnet_ocid
+    subnet_id = local.network_db_subnet_id
 }
 
 # Use managed resource attributes directly so metadata updates do not defer
@@ -414,5 +414,6 @@ locals {
         default_dhcp_options_id = var.vcn_ocid == null ? oci_core_vcn.starter_vcn[0].default_dhcp_options_id : data.oci_core_vcn.starter_vcn.default_dhcp_options_id
     }
     network_web_subnet_id = var.web_subnet_ocid == null ? oci_core_subnet.starter_web_subnet[0].id : var.web_subnet_ocid
+    network_app_subnet_id = var.app_subnet_ocid == null ? oci_core_subnet.starter_app_subnet[0].id : var.app_subnet_ocid
     network_db_subnet_id = var.db_subnet_ocid == null ? oci_core_subnet.starter_db_subnet[0].id : var.db_subnet_ocid
 }

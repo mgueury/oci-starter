@@ -1,6 +1,7 @@
 # OCI SSO for the shared OKE Gateway
 
-This optional deployment protects every route served by `gateway/oke-gateway` with OCI IAM Identity Domains authentication. It is disabled unless `oci_sso_enabled=true`.
+This optional deployment protects every route served by `gateway/oke-gateway` with OCI IAM Identity Domains authentication. 
+It is disabled unless `oke_openid.tf` exist.
 
 ## Identity Domain application
 
@@ -19,8 +20,7 @@ logout, and post-logout redirect URLs in OCI Identity Domains to that hostname.
 Set the following non-secret values in `terraform.tfvars`:
 
 ```bash
-idcs_url = "https://idcs-930d7b2ea2cb46049963ecba3049f509.identity.oraclecloud.com:443"
-oci_sso_enabled = true
+idcs_url = "https://idcs-xxxxxx.identity.oraclecloud.com:443"
 dns_name = "www.example.com"
 certificate_email = "platform@example.com"
 ```

@@ -754,7 +754,10 @@ def cp_terraform_apigw(append_tf):
 
     security_tf = None
     if params.get('security') == "openid":
-        security_tf = "apigw_openid.tf"
+        if params.get('deploy_type') == "kubernetes":
+           security_tf = "oke_openid.tf"
+        else:
+           security_tf = "apigw_openid.tf"
 
     cp_terraform_existing("apigw_ocid", "apigw.j2.tf", append_tf, security_tf)
     if 'apigw_ocid' in params:

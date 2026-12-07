@@ -1,4 +1,6 @@
-if [ -f $HOME/compute/tf_env.sh ]; then
+export OCI_STARTER_COMPUTE_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+
+if [ "${OCI_STARTER_SKIP_COMPUTE_ENV:-false}" != true ] && { [[ "${PROJECT_DIR:-}" == "" ]] || { [ "${TF_VAR_developer_bastion:-false}" = true ] && [ "${OCI_STARTER_LOCAL_DEVELOPER:-false}" != true ]; }; } && [[ "${BIN_DIR:-}" != /u01/apps/terraform_common/bin ]] && [ -f "$HOME/compute/tf_env.sh" ]; then
     . $HOME/compute/tf_env.sh
     export TF_VAR_namespace=$OBJECT_STORAGE_NAMESPACE
     export IS_BASTION="true"
@@ -12,6 +14,17 @@ fi
 
 # -- Shared Compute Functions -----------------------------------------------
 
+# -- is_local_bastion -------------------------------------------------------
+# Compare the current OCI instance OCID with the configured bastion OCID.
+is_local_bastion() {
+    [[ "${TF_VAR_bastion_ocid:-}" != "" ]] || return 1
+    local instance_id
+    instance_id=$(curl --noproxy '*' --connect-timeout 1 --max-time 3 -fsS \
+        -H 'Authorization: Bearer Oracle' \
+        http://169.254.169.254/opc/v2/instance/id 2>/dev/null) || return 1
+    [ "$instance_id" = "$TF_VAR_bastion_ocid" ]
+}
+
 # -- title ------------------------------------------------------------------
 title() {
     line='-------------------------------------------------------------------------'
@@ -24,7 +37,7 @@ export -f title
 
 # -- auto_echo --------------------------------------------------------------
 auto_echo() {
-    if [ -z "$SILENT_MODE" ]; then
+    if [[ "$SILENT_MODE" == "" ]]; then
         echo "$1"
     fi  
 }
@@ -198,9 +211,13 @@ export -f install_java
 install_tnsname() {
     # Run SQLCl
     # Install the tables
-    export TNS_ADMIN=$HOME/app/db
-    mkdir -p $TNS_ADMIN
-    cat > $TNS_ADMIN/tnsnames.ora <<EOT
+    if [[ "${PROJECT_DIR:-}" != "" ]] && [ -d "$PROJECT_DIR/src/app/db" ] && { [ "${TF_VAR_developer_bastion:-false}" != true ] || [ "${OCI_STARTER_LOCAL_DEVELOPER:-false}" = true ]; }; then
+        export TNS_ADMIN="$PROJECT_DIR/src/app/db"
+    else
+        export TNS_ADMIN="$HOME/app/db"
+    fi
+    mkdir -p "$TNS_ADMIN"
+    cat > "$TNS_ADMIN/tnsnames.ora" <<EOT
 DB = $DB_URL
 EOT
 }
@@ -223,7 +240,7 @@ file_replace_variables() {
   local temp_file=$(mktemp)
 
   echo "Replace variables in file: $1"
-  while IFS= read -r line || [ -n "$line" ]; do  
+  while IFS= read -r line || [[ "$line" != "" ]]; do
     while [[ $line =~ (.*)##(.*)##(.*) ]]; do
       local var_name="${BASH_REMATCH[2]}"
       debug "- variable: ${var_name}"
@@ -326,6 +343,11 @@ export -f install_chrome
 # Install InstantClient (including SqlPlus)
 install_instant_client() {
     install_tnsname
+    if command -v sqlplus >/dev/null 2>&1; then return 0; fi
+    if [ "${TF_VAR_developer_bastion:-false}" = true ]; then
+        echo 'SQL*Plus is missing; ask the administrator to install it on the bastion.' >&2
+        return 1
+    fi
 
     # Install SQL*InstantClient
     if [[ `arch` == "aarch64" ]]; then
@@ -523,7 +545,7 @@ install_opencode() {
     local model_name="Grok 4.3"
 
 
-    if [ -n "${TF_VAR_genai_endpoint_ocid:-}" ]; then
+    if [[ "${TF_VAR_genai_endpoint_ocid:-}" != "" ]]; then
         local oci_region
         oci_region="$(printf '%s' "$TF_VAR_genai_endpoint_ocid" | cut -d. -f4)"
         base_url="https://inference.generativeai.${oci_region}.oci.oraclecloud.com/20231130/actions/v1"
@@ -616,9 +638,20 @@ export -f get_docker_prefix
 # -- docker_build ------------------------------------------------------------
 docker_build() {
     local APP=$1
-    if [ "$DOCKER_DEFAULT_PLATFORM" == "" ]; then
-       # Used with build_host bastion
-       export DOCKER_DEFAULT_PLATFORM=$(echo "linux/$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')")
+    if [ "$IS_BASTION" == "true" ] && [[ "${DOCKER_DEFAULT_PLATFORM:-}" == "" ]]; then
+        # The bastion does not source auto_env.sh; build for its local CPU.
+        export DOCKER_DEFAULT_PLATFORM="linux/$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')"
+    fi
+    case "${DOCKER_DEFAULT_PLATFORM:-}" in
+        linux/amd64|linux/arm64) ;;
+        *)
+            echo "ERROR: Docker platform is missing or invalid. Set linux/amd64 or linux/arm64 in auto_env.sh before docker_build." >&2
+            return 1
+            ;;
+    esac
+    if [ "$IS_BASTION" != "true" ] && [ "${DOCKER_TARGET_PLATFORM:-}" != "$DOCKER_DEFAULT_PLATFORM" ]; then
+        echo "ERROR: Docker platform $DOCKER_DEFAULT_PLATFORM does not match auto_env.sh target ${DOCKER_TARGET_PLATFORM:-<unset>}." >&2
+        return 1
     fi
     echo "DOCKER_DEFAULT_PLATFORM=$DOCKER_DEFAULT_PLATFORM"
     if [ "$TF_VAR_java_vm" == "graalvm-native" ]; then
@@ -646,22 +679,56 @@ copy_replace_apply_target_oke() {
 }
 export -f copy_replace_apply_target_oke 
 
+# -- ocir_acquire_token -----------------------------------------------------
+
+ocir_acquire_token() (
+    set +x
+    python3 - "${1:-${OCIR_HOST:-}}" "${2:-${TF_VAR_region:-}}" <<'PY'
+import base64
+import json
+import subprocess
+import sys
+import time
+
+host, region = sys.argv[1:]
+if not host or not region:
+    sys.exit('Registry host and region are required')
+
+command = [
+    'oci', 'raw-request', '--region', region, '--http-method', 'GET',
+    '--target-uri', f'https://{host}/20180419/docker/token',
+    '--connection-timeout', '5', '--read-timeout', '15', '--max-retries', '0',
+]
+for attempt in range(3):
+    try:
+        result = subprocess.run(command, check=True, capture_output=True, text=True, timeout=25)
+        token = json.loads(result.stdout)['data']['token']
+        part = token.split('.')[1]
+        expiry = json.loads(base64.urlsafe_b64decode(part + '=' * (-len(part) % 4)))['exp']
+        if type(expiry) in (int, float) and int(expiry) >= int(time.time()) + 3000:
+            print(token)
+            sys.exit(0)
+    except (OSError, subprocess.SubprocessError, ValueError, OverflowError,
+            KeyError, IndexError, TypeError, AttributeError):
+        pass
+    if attempt < 2:
+        time.sleep(2)
+
+sys.exit('Fresh registry token acquisition or lifetime validation failed')
+PY
+)
+export -f ocir_acquire_token
+
 # -- docker_token -----------------------------------------------------------
 
 docker_token() {
-    # Create a temporary docker auth_token (valid for 1 hour)...
-    if [ "$DOCKER_TOKEN" == "" ]; then
-        for attempt in {1..10}; do
-            export DOCKER_TOKEN=`oci raw-request --region $TF_VAR_region --http-method GET --target-uri "https://${OCIR_HOST}/20180419/docker/token" | jq -r .data.token`
-            if [ "$DOCKER_TOKEN" != "" ]; then
-                break
-            fi
-            echo "<docker_token> Error getting token. Waiting 5 seconds. (attempt $attempt/10)."
-            sleep 5
-        done    
-        echo "DOCKER_TOKEN=$DOCKER_TOKEN" | cut -c 1-50
+    set +x
+    if [[ "${DOCKER_TOKEN:-}" == "" ]] || ! printf '%s' "$DOCKER_TOKEN" | python3 -c 'import base64,json,sys,time; p=sys.stdin.read().split("."); s=p[1] if len(p)>1 else ""; sys.exit(0 if s and json.loads(base64.urlsafe_b64decode(s+"="*(-len(s)%4))).get("exp",0)>time.time()+300 else 1)' 2>/dev/null; then
+        DOCKER_TOKEN=$(ocir_acquire_token) || return $?
+        export DOCKER_TOKEN
+        echo "Registry token acquired."
     else
-        echo "DOCKER_TOKEN already set."
+        echo "Using unexpired registry build token."
     fi
 }
 export -f docker_token
@@ -673,8 +740,8 @@ docker_login() {
     get_docker_prefix
     # Login only if needed
     if ! docker system info 2>/dev/null | grep -q "Username"; then
-        docker_token
-        echo $DOCKER_TOKEN | docker login -u BEARER_TOKEN --password-stdin ${OCIR_HOST}
+        docker_token || return $?
+        printf '%s\n' "$DOCKER_TOKEN" | docker login -u BEARER_TOKEN --password-stdin "${OCIR_HOST}"
     fi
     exit_on_error "Docker Login"
 }
@@ -683,18 +750,8 @@ export -f docker_login
 # -- k8s_create_ocirsecret --------------------------------------------------
 
 k8s_create_ocirsecret() {
-    if [ "$K8S_OCIRSECRET_CREATED" == "true" ]; then
-        return
-    fi
-
-    title "OKE - Create ocirsecret"
-    kubectl delete secret ocirsecret  --ignore-not-found=true
-    if [ "$TF_VAR_auth_token" == "" ]; then
-        docker_token         
-        kubectl create secret docker-registry ocirsecret --docker-server=$OCIR_HOST --docker-username="BEARER_TOKEN" --docker-password="$DOCKER_TOKEN" --docker-email="$TF_VAR_email" || return 1
-    else
-        kubectl create secret docker-registry ocirsecret --docker-server=$OCIR_HOST --docker-username="$OBJECT_STORAGE_NAMESPACE/$TF_VAR_username" --docker-password="$TF_VAR_auth_token" --docker-email="$TF_VAR_email" || return 1
-    fi  
+    # Always inspect centrally managed credentials, including repeated builds.
+    ocir_secret_manage ensure || return $?
     export K8S_OCIRSECRET_CREATED=true
 }
 export -f k8s_create_ocirsecret
@@ -743,7 +800,7 @@ ocir_docker_push () {
 
     # Push image in registry
     for APP_NAME in `app_name_list_build`; do
-        if [ -n "$(docker images -q ${TF_VAR_prefix}-${APP_NAME} 2> /dev/null)" ]; then
+        if [[ "$(docker images -q ${TF_VAR_prefix}-${APP_NAME} 2> /dev/null)" != "" ]]; then
             ocir_docker_push_app ${APP_NAME}
         fi
     done
@@ -755,12 +812,12 @@ oke_deploy_app() {
     APP=$1  
     title "Deploy to OKE - $APP"  
     # Refresh on first build
-    k8s_create_ocirsecret
+    k8s_create_ocirsecret || return $?
     if [ -f k8s.yaml ]; then
-        copy_replace_apply_target_oke k8s.yaml $APP
+        copy_replace_apply_target_oke k8s.yaml $APP || return $?
     fi
     if [ -f k8s-httproute.yaml ]; then
-        copy_replace_apply_target_oke k8s-httproute.yaml $APP
+        copy_replace_apply_target_oke k8s-httproute.yaml $APP || return $?
     fi
 }
 export -f oke_deploy_app
@@ -772,6 +829,55 @@ oke_get_gateway_ip() {
     fi
 }
 export -f oke_get_gateway_ip
+
+# -- dns_delete_entry --------------------------------------------------------
+# Delete a public A record, optionally checking the IP recorded at creation.
+# Usage: dns_delete_entry <zone-name-or-id> <hostname> [expected-ip]
+dns_delete_entry() {
+    local zone="$1" hostname="$2" expected_ip="${3:-}"
+    local record zone_response etag attempt delete_error delete_status
+    if [[ "$zone" == "" ]] || [[ "$hostname" == "" ]]; then
+        echo "ERROR: DNS deletion requires a zone and hostname" >&2
+        return 1
+    fi
+    # DELETE validates the zone ETag. GET RRSet can return the older version
+    # when that RRSet last changed, so its ETag must not be used for deletion.
+    # Read the zone first: any concurrent change during the subsequent record
+    # ownership check invalidates the conditional DELETE and triggers a retry.
+    for attempt in 1 2 3; do
+        zone_response=$(oci dns zone get --zone-name-or-id "$zone" --scope GLOBAL) || return 1
+        etag=$(printf '%s' "$zone_response" | jq -er '.etag | select(type == "string" and length > 0)') || return 1
+        record=$(oci dns record rrset get --zone-name-or-id "$zone" \
+            --domain "$hostname" --rtype A --scope GLOBAL) || return 1
+        if ! printf '%s' "$record" | jq -e '.data.items | type == "array"' >/dev/null; then
+            echo "ERROR: Invalid DNS response for $hostname" >&2
+            return 1
+        fi
+        if [ "$(printf '%s' "$record" | jq '.data.items | length')" -eq 0 ]; then
+            echo "DNS record already absent: $hostname"
+            return 0
+        fi
+        if [[ "$expected_ip" != "" ]] && ! printf '%s' "$record" | jq -e --arg ip "$expected_ip" \
+            '.data.items | length == 1 and .[0].rdata == $ip' >/dev/null; then
+            echo "ERROR: DNS record $hostname has changed since creation; keeping its marker" >&2
+            return 1
+        fi
+        if delete_error=$(oci dns record rrset delete --zone-name-or-id "$zone" \
+            --domain "$hostname" --rtype A --scope GLOBAL --if-match "$etag" --force 2>&1); then
+            return 0
+        else
+            delete_status=$?
+        fi
+        if [ "$attempt" -eq 3 ] || ! printf '%s' "$delete_error" | \
+            grep -Eq '"code"[[:space:]]*:[[:space:]]*"NoEtagMatch"'; then
+            printf '%s\n' "$delete_error" >&2
+            return "$delete_status"
+        fi
+        echo "DNS changed during deletion of $hostname; refreshing before retry ($attempt/3)" >&2
+        sleep 1
+    done
+}
+export -f dns_delete_entry
 
 # -- is_deploy_compute ------------------------------------------------------
 is_deploy_compute() {
@@ -899,7 +1005,7 @@ port_wait() {
     PORT=$1
     for attempt in {1..10}; do
         PORT_OWNER=$(port_owner)
-        if [ -z "$PORT_OWNER" ]; then
+        if [[ "$PORT_OWNER" == "" ]]; then
             break
         fi
         echo "Port $PORT is already in use. Waiting 5 seconds before starting FastAPI (attempt $attempt/10)."
@@ -908,7 +1014,7 @@ port_wait() {
     done
 
     PORT_OWNER=$(port_owner)
-    if [ -n "$PORT_OWNER" ]; then
+    if [[ "$PORT_OWNER" != "" ]]; then
         echo "ERROR: Port $PORT is still in use after 10 attempts." 
         echo "$PORT_OWNER"
         exit 1
@@ -961,16 +1067,83 @@ db_schema_get() {
 }
 export -f db_schema_get
 
-# -- db_schema_create --------------------------------------------------
+# -- db_schema_create -------------------------------------------------------
 db_schema_create() {
     db_schema_get
     if [ "$DB_USER" != "$DB_SCHEMA" ]; then 
         cat > $TARGET_DIR/create_user.sql << EOF
+        SET ECHO OFF
+        SET VERIFY OFF
+        WHENEVER SQLERROR EXIT SQL.SQLCODE
         create user if not exists &1 identified by "&2";
         grant connect, resource, unlimited tablespace to &1;
         exit 
 EOF
-        sqlplus $DB_USER/$DB_PASSWORD@DB "@$TARGET_DIR/create_user.sql" $DB_SCHEMA "$DB_PASSWORD" 
+        chmod 600 "$TARGET_DIR/create_user.sql"
+        sqlplus -L -s "$DB_USER/$DB_PASSWORD@DB" "@$TARGET_DIR/create_user.sql" "$DB_SCHEMA" "$DB_PASSWORD"
     fi
 }
 export -f db_schema_create
+
+# -- ocir_secret_manage -----------------------------------------------------
+# Kubernetes image-pull secret used by deployment, bastion cron and operator commands.
+# Credential-bearing payloads travel through stdin, never process arguments.
+ocir_secret_manage() (
+    set +x
+    python3 "$OCI_STARTER_COMPUTE_DIR/ocir_secret_refresh.py" "$@"
+)
+export -f ocir_secret_manage
+
+# -- ocir_refresh_run -----------------------------------------------------
+ocir_refresh_run() (
+    set +x
+    local config="$1" state_dir
+    state_dir=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["state_dir"])' "$config") || return 1
+    umask 077
+    mkdir -p "$state_dir" || return 1
+    exec 9>"$state_dir/refresh.lock"
+    flock -n 9 || return 0
+    ocir_secret_manage refresh "$config"
+)
+export -f ocir_refresh_run
+
+# -- ocir_refresh_install -----------------------------------------------------
+# Executed on the bastion by the administrator setup hook.
+ocir_refresh_install() (
+    set -e
+    local stage="$1" key="$2" runtime="/opt/oci-starter/ocir-refresh/$2"
+    command -v oci >/dev/null || sudo dnf install -y python3-oci-cli
+    command -v flock >/dev/null
+    command -v crontab >/dev/null
+    sudo install -d -m 755 "$runtime"
+    # Install the Python companion before activating the shell wrapper.
+    sudo install -m 644 "$stage/ocir_secret_refresh.py" "$runtime/ocir_secret_refresh.py.next"
+    sudo mv "$runtime/ocir_secret_refresh.py.next" "$runtime/ocir_secret_refresh.py"
+    sudo install -m 644 "$stage/shared_compute.sh" "$runtime/shared_compute.sh.next"
+    sudo mv "$runtime/shared_compute.sh.next" "$runtime/shared_compute.sh"
+    sudo install -m 644 "$stage/config.json" "$runtime/config.json.next"
+    sudo mv "$runtime/config.json.next" "$runtime/config.json"
+    local cluster_id region
+    cluster_id=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["cluster_id"])' "$stage/config.json")
+    region=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["region"])' "$stage/config.json")
+    # Generate from the bastion identity, as in k8s-demo, rather than adapting
+    # another user's kubeconfig. Persist instance-principal auth context.
+    timeout 45 oci ce cluster create-kubeconfig --cluster-id "$cluster_id" \
+        --file "$stage/kubeconfig.generated" --region "$region" --token-version 2.0.0 \
+        --kube-endpoint PRIVATE_ENDPOINT --auth instance_principal --with-auth-context
+    sudo install -m 600 -o opc -g opc "$stage/kubeconfig.generated" "$runtime/kubeconfig"
+    sudo install -d -m 700 -o opc -g opc "/var/lib/oci-starter/ocir-refresh/$key"
+    sudo install -m 755 "$stage/run.sh" "$runtime/run.sh"
+    # The first successful renewal is required before scheduling unattended work.
+    timeout 240 bash "$runtime/run.sh"
+    printf 'SHELL=/bin/bash\nPATH=/usr/local/bin:/usr/bin:/bin:/home/opc/bin\n*/20 * * * * opc /usr/bin/timeout 240 /bin/bash %s/run.sh >> /var/log/oci-starter-ocir-%s.log 2>&1\n@reboot opc /usr/bin/timeout 240 /bin/bash %s/run.sh >> /var/log/oci-starter-ocir-%s.log 2>&1\n' "$runtime" "$key" "$runtime" "$key" > "$stage/cron"
+    sudo touch "/var/log/oci-starter-ocir-$key.log"
+    sudo chown opc:opc "/var/log/oci-starter-ocir-$key.log"
+    sudo chmod 600 "/var/log/oci-starter-ocir-$key.log"
+    sudo install -m 644 "$stage/cron" "/etc/cron.d/oci-starter-ocir-$key"
+    printf '/var/log/oci-starter-ocir-%s.log {\n weekly\n rotate 4\n maxsize 1M\n missingok\n notifempty\n su opc opc\n create 0600 opc opc\n}\n' "$key" > "$stage/logrotate"
+    sudo install -m 644 "$stage/logrotate" "/etc/logrotate.d/oci-starter-ocir-$key"
+    sudo systemctl enable --now crond
+    echo "Registry refresh installed: every 20 minutes and at boot ($key)."
+)
+export -f ocir_refresh_install

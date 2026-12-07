@@ -3,15 +3,14 @@
 set -o pipefail
 
 required_variables=(
-  TF_VAR_idcs_url
   OCI_SSO_CLIENT_ID_B64
   OCI_SSO_CLIENT_SECRET_B64
   OCI_SSO_COOKIE_SECRET_B64
 )
 
 for variable_name in "${required_variables[@]}"; do
-  if [ -z "${!variable_name:-}" ]; then
-    echo "ERROR: ${variable_name} must be set when TF_VAR_security=openid"
+  if [[ "${!variable_name:-}" == "" ]]; then
+    echo "ERROR: ${variable_name} must be set when configuring OKE with SSO"
     exit 1
   fi
 done
@@ -27,8 +26,12 @@ ISTIO_CONFIG="$TARGET_DIR/oke/istio-config.json"
 ISTIO_PATCH="$TARGET_DIR/oke/istio-sso-patch.json"
 kubectl get configmap istio -n istio-system -o json > "$ISTIO_CONFIG"
 python3 "$PROJECT_DIR/bin/config_oke_sso_merge_istio.py" "$ISTIO_CONFIG" "$ISTIO_PATCH"
+exit_on_error "Prepare oauth2-proxy extension provider"
 kubectl patch configmap istio -n istio-system --type merge --patch-file "$ISTIO_PATCH"
 exit_on_error "Register oauth2-proxy with Istio"
 
 kubectl apply -f "$SSO_MANIFEST"
 exit_on_error "Apply OCI SSO resources"
+
+kubectl rollout status deployment/oauth2-proxy -n gateway --timeout=300s
+exit_on_error "Wait for OCI SSO readiness"

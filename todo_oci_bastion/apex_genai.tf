@@ -105,7 +105,7 @@ resource oci_apigateway_gateway starter_apigw_private {
   compartment_id = local.lz_app_cmp_ocid
   display_name  = "${var.prefix}-apigw-private"
   endpoint_type = "PRIVATE" 
-  subnet_id = data.oci_core_subnet.starter_app_subnet.id
+  subnet_id = local.network_app_subnet_id
   freeform_tags = local.freeform_tags       
 }
 
@@ -144,7 +144,7 @@ resource oci_apigateway_gateway starter_apigw {
   compartment_id = local.lz_app_cmp_ocid
   display_name  = "${var.prefix}-apigw-public"
   endpoint_type = "PUBLIC"
-  subnet_id = data.oci_core_subnet.starter_web_subnet.id
+  subnet_id = local.network_web_subnet_id
   freeform_tags = local.freeform_tags       
 }
 
@@ -196,7 +196,7 @@ resource "oci_bastion_bastion" "starter_bastion" {
   name = "${var.prefix}-bastion"
   bastion_type     = "STANDARD"
   compartment_id   = var.compartment_ocid
-  target_subnet_id =  data.oci_core_subnet.starter_app_subnet.id
+  target_subnet_id =  local.network_app_subnet_id
   freeform_tags = local.freeform_tags      
   client_cidr_block_allow_list = [
     "0.0.0.0/0"
@@ -233,7 +233,7 @@ output "bastion_command" {
 resource "oci_load_balancer" "starter_pool_lb" {
   shape          = "flexible"
   compartment_id = local.lz_app_cmp_ocid
-  subnet_ids = [ data.oci_core_subnet.starter_web_subnet.id ]
+  subnet_ids = [ local.network_web_subnet_id ]
   shape_details {
     #Required
     minimum_bandwidth_in_mbps = 10

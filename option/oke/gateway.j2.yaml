@@ -28,5 +28,8 @@ spec:
     tls:
       mode: Terminate
       certificateRefs:
-      - name: ##TF_VAR_prefix##-tls-secret
-{%- endif %}        
+      - name: gateway-tls
+    allowedRoutes:
+      namespaces:
+        from: All
+{%- endif %}

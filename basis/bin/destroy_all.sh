@@ -9,6 +9,7 @@ SECONDS=0
 # Call the script with --auto-approve to destroy without prompt
 . starter.sh env -no-auto
 
+# -- disableConfidentialApp --------------------------------------------------
 # Confidential APP
 disableConfidentialApp() {
     # Disable the app before destroy... (Bug?) if not destroy fails...
@@ -20,6 +21,7 @@ disableConfidentialApp() {
     exit_on_error "disableConfidentialApp"
 }
 
+# -- cleanBucket -------------------------------------------------------------
 # Buckets
 cleanBucket() {
     BUCKET_NAME=$1
@@ -32,6 +34,7 @@ cleanBucket() {
     fi  
 }
 
+# -- cleanUp -----------------------------------------------------------------
 # cleanUp
 cleanUp() {
     echo "Empty state file - cleaning up .terraform"
@@ -77,7 +80,8 @@ if [ "$TF_VAR_infra_as_code" != "from_resource_manager" ]; then
 
     # before_destroy.sh
     if [ -f src/before_destroy.sh ]; then
-        src/before_destroy.sh
+        bash src/before_destroy.sh
+        exit_on_error "Run before_destroy.sh"
     fi
 
     for CONFIDENTIAL_APP_OCID in `cat $STATE_FILE | jq -r '.resources[] | select(.type=="oci_identity_domains_app") | .instances[].attributes.id'`;

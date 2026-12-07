@@ -27,10 +27,10 @@ resource "oci_core_instance" "starter_compute" {
 
   create_vnic_details {
 {%- if deploy_type == "public_compute" %}
-    subnet_id                 = data.oci_core_subnet.starter_web_subnet.id
+    subnet_id                 = local.network_web_subnet_id
     assign_public_ip          = true
 {%- else %}
-    subnet_id                 = data.oci_core_subnet.starter_app_subnet.id
+    subnet_id                 = local.network_app_subnet_id
     assign_public_ip          = false
 {%- endif %}
     display_name              = "Primaryvnic"

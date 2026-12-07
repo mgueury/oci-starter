@@ -35,7 +35,7 @@ resource "oci_datascience_notebook_session" "starter_notebook_session" {
 
   notebook_session_config_details {
     shape = data.oci_datascience_notebook_session_shapes.ds_shapes.notebook_session_shapes[0].name
-    subnet_id = data.oci_core_subnet.starter_app_subnet.id 
+    subnet_id = local.network_app_subnet_id
   }
 
   depends_on = [

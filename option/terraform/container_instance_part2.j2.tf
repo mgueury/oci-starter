@@ -78,7 +78,7 @@ resource oci_container_instances_container_instance starter_container_instance {
         display_name           = "${var.prefix}-ci"
         hostname_label         = "${var.prefix}-ci"
         skip_source_dest_check = "true"
-        subnet_id              = data.oci_core_subnet.starter_app_subnet.id
+        subnet_id              = local.network_app_subnet_id
     }
     freeform_tags = local.freeform_tags    
 }

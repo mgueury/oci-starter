@@ -13,6 +13,7 @@ export ZIP_FILE_PATH=$TARGET_DIR/resource_manager_$TF_VAR_prefix.zip
 export TERRAFORM_DIR=$PROJECT_DIR/src/terraform
 # export TERRAFORM_DIR=$PROJECT_DIR
 
+# -- infra_as_code_plan ------------------------------------------------------
 infra_as_code_plan() {
   cd $TERRAFORM_DIR    
   if [ "$TF_VAR_infra_as_code" == "terraform_object_storage" ]; then
@@ -22,6 +23,7 @@ infra_as_code_plan() {
   $TERRAFORM_COMMAND plan
 }
 
+# -- infra_as_code_precheck --------------------------------------------------
 # Before to run the build check the some resource with unique name in the tenancy does not exists already
 # Run only once when the state file does not exist yet.
 infra_as_code_precheck() {
@@ -56,6 +58,7 @@ infra_as_code_precheck() {
   cd -
 }
 
+# -- infra_as_code_apply -----------------------------------------------------
 infra_as_code_apply() {
   title "Infra As Code - Apply" 
   cd $TERRAFORM_DIR  
@@ -89,6 +92,7 @@ infra_as_code_apply() {
   fi
 }
 
+# -- infra_as_code_destroy ---------------------------------------------------
 infra_as_code_destroy() {
   cd $TERRAFORM_DIR    
   # If resource_manager_stackid -> destroy the Resource Manager Stack
@@ -102,6 +106,7 @@ infra_as_code_destroy() {
   fi
 }
 
+# -- resource_manager_get_stack ----------------------------------------------
 resource_manager_get_stack() {
   if [ ! -f $TARGET_DIR/resource_manager_stackid ]; then
     rs_echo "Stack does not exists ( file target/resource_manager_stackid not found )"
@@ -110,10 +115,12 @@ resource_manager_get_stack() {
   export STACK_ID=`cat $TARGET_DIR/resource_manager_stackid`
 }
 
+# -- rs_echo -----------------------------------------------------------------
 rs_echo() {
   echo "Resource Manager: $1"
 }
 
+# -- resource_manager_variables_json -----------------------------------------
 resource_manager_variables_json () {
   rs_echo "Create $VAR_FILE_PATH"  
   # Produce a JSON map of the Terraform variables. Python's JSON encoder is
@@ -134,6 +141,7 @@ with open(sys.argv[1], "w", encoding="utf-8") as output:
 PY
 }
 
+# -- resource_manager_create_or_update ---------------------------------------
 # Used in both infra_as_code = resource_manager and from_resource_manager
 resource_manager_create_or_update() {   
   DISTRIBUTE=$1
@@ -226,6 +234,7 @@ resource_manager_create_or_update() {
   rs_echo "URL: https://cloud.oracle.com/resourcemanager/stacks/${STACK_ID}?region=${TF_VAR_region}"
 }
 
+# -- resource_manager_plan ---------------------------------------------------
 resource_manager_plan() {
   resource_manager_get_stack
 
@@ -238,6 +247,7 @@ resource_manager_plan() {
   echo "Saved Job Logs"
 }
 
+# -- resource_manager_apply --------------------------------------------------
 resource_manager_apply() {
   resource_manager_get_stack 
   
@@ -269,6 +279,7 @@ resource_manager_apply() {
   fi  
 }
 
+# -- resource_manager_destroy ------------------------------------------------
 resource_manager_destroy() {
   resource_manager_get_stack 
   

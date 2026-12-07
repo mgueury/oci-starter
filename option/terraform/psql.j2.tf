@@ -20,7 +20,7 @@ resource "oci_psql_db_system" "starter_psql" {
   db_version          = "16"
   display_name = "${var.prefix}psql"
   network_details {
-    subnet_id = data.oci_core_subnet.starter_db_subnet.id
+    subnet_id = local.network_db_subnet_id
   }
   shape = "PostgreSQL.VM.Standard.E5.Flex"
   instance_ocpu_count = 1

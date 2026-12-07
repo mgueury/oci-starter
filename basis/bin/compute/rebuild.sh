@@ -1,8 +1,11 @@
+#!/usr/bin/env bash
+set -eo pipefail
 SCRIPT_DIR=$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )
 cd $SCRIPT_DIR
 start_time=$(date +%s)
 
-. ./shared_compute.sh
+cd "$SCRIPT_DIR"
+. "$SCRIPT_DIR/shared_compute.sh"
 title "Rebuild (in alphabetical order)"
 
 if [ "$TF_VAR_build_host" == "bastion" ]; then 
@@ -12,9 +15,8 @@ if [ "$TF_VAR_build_host" == "bastion" ]; then
     export KUBECONFIG=$HOME/compute/kubeconfig_starter
 fi
 
-chmod +x */*.sh
-
-cd $HOME/app
+cd "$HOME/app"
+find . -type f -name "*.sh" -exec chmod u+x {} +
 for APP_DIR in `app_dir_list`; do
     APP_NAME="${APP_DIR//\//-}"
     title "Rebuild - App: $APP_NAME"
@@ -23,7 +25,9 @@ for APP_DIR in `app_dir_list`; do
             if  [ "$DOCKER_LOGGED" == "false" ]; then 
                 export DOCKER_LOGGED=true
                 docker_login
-                k8s_create_ocirsecret
+                if [ "$TF_VAR_deploy_type" == "kubernetes" ]; then
+                    k8s_create_ocirsecret
+                fi
             fi
         fi
         # Build in bastion

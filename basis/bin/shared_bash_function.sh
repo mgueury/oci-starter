@@ -12,15 +12,82 @@ fi
 
 #### Commmon functions
 
-# -- app_name_list_build ----------------------------------------------------
+# -- catalog_metadata --------------------------------------------------------
+# Transfer catalog definitions without running database or application builds.
+# Explicit imports replace metadata; automatic deployment keeps manual descriptions.
+catalog_metadata() {
+    local operation="${1:-}" mode="${2:-explicit}"
+    case "$operation" in
+        import_in_db|export_from_db) ;;
+        *) echo 'Usage: ./starter.sh metadata {export_from_db|import_in_db}' >&2; return 1 ;;
+    esac
+    if [ "$operation" = import_in_db ] && [ ! -d "$PROJECT_DIR/metadata" ]; then
+        [ "$mode" = automatic ] && return 0
+        echo "Metadata directory not found: $PROJECT_DIR/metadata" >&2
+        return 1
+    fi
+    local catalog_app catalog_host catalog_transport catalog_ready
+    local catalog_key_path="${TF_VAR_ssh_private_path:-}"
+    local catalog_options=(-o BatchMode=yes -o StrictHostKeyChecking=yes)
+    local catalog_import_options=()
+    [[ "$catalog_key_path" == "" ]] || catalog_options+=(-i "$catalog_key_path")
+    [ "$mode" != automatic ] || catalog_import_options+=(--preserve-manual-description)
+    catalog_app=$(basename "$PROJECT_DIR")
+    if ! [[ "$catalog_app" =~ ^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$ ]]; then
+        echo 'Metadata project directory must be a lowercase catalog application name.' >&2
+        return 1
+    fi
+    if [ -L "$PROJECT_DIR/metadata" ] || { [ -d "$PROJECT_DIR/metadata" ] && [[ "$(find "$PROJECT_DIR/metadata" -type l -print -quit)" != "" ]]; }; then
+        echo 'Refusing symlinked metadata.' >&2
+        return 1
+    fi
+    if is_local_bastion; then
+        if [ ! -f /u01/apps/catalog/catalog.sh ]; then
+            [ "$mode" = automatic ] && return 0
+            echo 'Catalog CLI not present on the bastion.' >&2
+            return 1
+        fi
+        /u01/apps/catalog/catalog.sh metadata "$operation" "${catalog_import_options[@]}" "$PROJECT_DIR"
+        return $?
+    fi
+    [[ "${BASTION_IP:-}" != "" ]] || { echo 'Bastion address is not configured.' >&2; return 1; }
+    catalog_host="${TF_VAR_bastion_user:-opc}@$BASTION_IP"
+    catalog_ready=$(ssh "${catalog_options[@]}" "$catalog_host" 'if [ -f /u01/apps/catalog/catalog.sh ]; then printf catalog-ready; fi') || return $?
+    if [ "$catalog_ready" != catalog-ready ]; then
+        [ "$mode" != automatic ] || { echo 'Catalog CLI not present; skipping metadata import.'; return 0; }
+        echo 'Catalog CLI not present on the bastion.' >&2
+        return 1
+    fi
+    command -v rsync >/dev/null || { echo 'Install rsync to synchronize catalog metadata.' >&2; return 1; }
+    # This per-account, per-project directory is separate from database staging.
+    ssh "${catalog_options[@]}" "$catalog_host" "set -e; umask 077; for path in \"\$HOME/catalog-metadata\" \"\$HOME/catalog-metadata/$catalog_app\" \"\$HOME/catalog-metadata/$catalog_app/metadata\"; do test ! -L \"\$path\" || exit 1; mkdir -p \"\$path\"; done" || return $?
+    printf -v catalog_transport 'ssh -o BatchMode=yes -o StrictHostKeyChecking=yes'
+    if [[ "$catalog_key_path" != "" ]]; then
+        printf -v catalog_transport '%s -i %q' "$catalog_transport" "$catalog_key_path"
+    fi
+    if [ "$operation" = import_in_db ]; then
+        rsync -a --delete -e "$catalog_transport" "$PROJECT_DIR/metadata/" "$catalog_host:catalog-metadata/$catalog_app/metadata/" || return $?
+    fi
+    ssh "${catalog_options[@]}" "$catalog_host" "/u01/apps/catalog/catalog.sh metadata $operation ${catalog_import_options[*]} \"\$HOME/catalog-metadata/$catalog_app\"" || return $?
+    if [ "$operation" = export_from_db ]; then
+        # Keep unrelated local assets and generation ownership; the manifest selects active assets.
+        rsync -a -e "$catalog_transport" "$catalog_host:catalog-metadata/$catalog_app/metadata/" "$PROJECT_DIR/metadata/" || return $?
+    fi
+}
+
+# -- deploy_catalog_metadata -------------------------------------------------
+deploy_catalog_metadata() {
+    catalog_metadata import_in_db automatic
+}
+
+# -- app_name_list_build -----------------------------------------------------
 # Used in for loop for APP_NAME
 app_name_list_build() {
     ls -d $PROJECT_DIR/src/app/*/build.sh | sort -g | sed "s#.*src/app/##g" | sed "s#/build\.sh##"
 }
 
-# -- build_docker_function --------------------------------------------------
-build_docker_function() {
-    # See https://docs.oracle.com/en-us/iaas/Content/Functions/Tasks/functionscreatingfirst.htm
+# -- build_function ----------------------------------------------------------
+build_function() {
     # Build the function
     get_docker_prefix
     fn create context ${TF_VAR_region} --provider oracle
@@ -237,14 +304,15 @@ PY
     fi
 )
 
-# -- create_kubeconfig ------------------------------------------------------
+# -- create_kubeconfig -------------------------------------------------------
+# Create KUBECONFIG file
 create_kubeconfig() {
     oci ce cluster create-kubeconfig --cluster-id $OKE_OCID --file $KUBECONFIG --region $TF_VAR_region --token-version 2.0.0  --kube-endpoint PUBLIC_ENDPOINT
     exit_on_error "create_kubeconfig - $OKE_OCID / $TF_VAR_region"
     chmod 600 $KUBECONFIG
 }
 
-# -- set_if_not_null --------------------------------------------------------
+# -- set_if_not_null ---------------------------------------------------------
 set_if_not_null () {
     if [ "$2" != "" ] && [ "$2" != "null" ]; then
         auto_echo "$1=$RESULT"
@@ -252,16 +320,19 @@ set_if_not_null () {
     fi  
 }
 
+# -- get_attribute_from_tfstate ----------------------------------------------
 get_attribute_from_tfstate () {
     RESULT=`jq -r '[.resources[] | select(.name=="'$2'") | .instances[0].attributes.'$3'][0]' $STATE_FILE`
     set_if_not_null $1 $RESULT
 }
 
+# -- get_id_from_tfstate -----------------------------------------------------
 get_id_from_tfstate () {
     RESULT=`jq -r '.resources[] | select(.name=="'$2'") | select(.mode=="managed") | .instances[0].attributes.id' $STATE_FILE`
     set_if_not_null $1 $RESULT
 }
 
+# -- get_output_from_tfstate -------------------------------------------------
 get_output_from_tfstate () {
     output=$1
     if [ "${!output}" != "" ]; then
@@ -272,16 +343,14 @@ get_output_from_tfstate () {
     fi
 }
 
-# -- append_tf_env ----------------------------------------------------------
-
+# -- append_tf_env -----------------------------------------------------------
 # Append a line in tf_env.sh (typically used in before_build.sh to add custom variable to pass to bastion/compute/...)
 append_tf_env() {
     echo "$1"
     echo "$1" >> $TARGET_DIR/tf_env.sh
 }
 
-# -- export_to_configmap -------------------------------------------------------
-
+# -- export_to_configmap -----------------------------------------------------
 export_to_configmap() {
     # Convert tf_env.sh or tf_vars.sh to configmap
     # tf_env.sh  -> tf_env  -> tf-env-configmap         -> tf_env_configmap.yaml
@@ -304,19 +373,21 @@ data:" > ${TARGET_OKE}/${configmap_filename}
     grep -v '^#' $TARGET_DIR/${sh_name} | grep '^export' | while read line; do
         VAR=$(echo $line | sed 's/export //')
         KEY=$(echo $VAR | cut -d= -f1)
-        VALUE=$(echo $VAR | cut -d= -f2- | sed 's/^"\(.*\)"$/\1/')
-        if [[ "$VALUE" == \$* ]]; then
-            VAR_NAME="${VALUE:1}"
-            VALUE="${!VAR_NAME}" 
-        fi
-        echo "  $KEY: \"$VALUE\"" >> ${TARGET_OKE}/${configmap_filename}
+        # Deployment credentials belong in Secrets/runtime files, never a ConfigMap.
+        case "$(printf '%s' "$KEY" | tr '[:lower:]' '[:upper:]')" in
+            *PASSWORD*|*TOKEN*|*PRIVATE_KEY*|*CLIENT_SECRET*|*COOKIE_SECRET*|*API_KEY*) continue ;;
+        esac
+        # Read already loaded values; do not evaluate generated shell source.
+        [[ "$KEY" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
+        VALUE="${!KEY}"
+        VALUE=$(printf '%s' "$VALUE" | jq -Rs .) || exit 1
+        printf '  %s: %s\n' "$KEY" "$VALUE" >> "${TARGET_OKE}/${configmap_filename}"
     done
     echo "${configmap_filename} created."
     kubectl apply -f ${TARGET_OKE}/${configmap_filename}
 }
 
-# -- terraform_common_contain ---------------------------------------------------
-
+# -- terraform_common_contain ------------------------------------------------
 # Check is the option '$1' is part of the TF_VAR_terraform_common
 # If the app is not a terraform_common one, return 1==false
 terraform_common_contain() {
@@ -381,8 +452,10 @@ terraform_common_contain() {
 #   fi
 # }
 
+# -- get_user_details --------------------------------------------------------
 # Get User Details (username and OCID)
 get_user_details() {
+    if [ "${OCI_CLI_AUTH:-}" = "instance_principal" ]; then return 0; fi
     if [ "$OCI_CLI_CLOUD_SHELL" == "True" ];  then
         if [ "$OCI_TENANCY" != "" ]; then 
             # Cloud Shell
@@ -406,14 +479,10 @@ get_user_details() {
         else 
             echo "Called From Resource Manager"
             export CALLED_BY_TERRAFORM="TRUE"
-            # Exported by build.tf
-            export TF_VAR_ssh_private_path=$TARGET_DIR/ssh_key_starter
-            export TF_VAR_ssh_public_key=$(cat $TARGET_DIR/ssh_key_starter.pub)
-            export TF_VAR_ssh_private_key=$(cat $TARGET_DIR/ssh_key_starter)      
         fi
     elif [ -f $HOME/.oci/config ]; then
         ## Get the [DEFAULT] config
-        if [ -z "$OCI_CLI_PROFILE" ]; then
+        if [[ "$OCI_CLI_PROFILE" == "" ]]; then
             OCI_PRO=DEFAULT
         else 
             OCI_PRO=$OCI_CLI_PROFILE
@@ -449,6 +518,7 @@ get_user_details() {
     auto_echo TF_VAR_current_user_ocid=$TF_VAR_current_user_ocid
 }
 
+# -- get_ui_url --------------------------------------------------------------
 # Get the user interface URL
 get_ui_url() {
     if [ "$TF_VAR_deploy_type" == "public_compute" ] || [ "$TF_VAR_deploy_type" == "private_compute" ] ; then
@@ -495,6 +565,7 @@ get_ui_url() {
     fi
 }
 
+# -- detect_livelabs ---------------------------------------------------------
 detect_livelabs() {
   if grep -q 'compartment_ocid="__TO_FILL__"' $PROJECT_DIR/terraform.tfvars; then
     # vnc_ocid still undefined ? 
@@ -503,7 +574,7 @@ detect_livelabs() {
       return
     fi
     # In cloud shell ? 
-    if [ -z $OCI_CLI_CLOUD_SHELL ]; then 
+    if [[ "$OCI_CLI_CLOUD_SHELL" == "" ]]; then
       return
     fi
     # Whoami user format ? 
@@ -518,6 +589,7 @@ detect_livelabs() {
   fi  
 }
 
+# -- livelabs_green_button ---------------------------------------------------
 livelabs_green_button() {
   # Lot of tests to be sure we are in an Green Button LiveLabs
   # compartment_ocid still undefined ? 
@@ -569,6 +641,7 @@ livelabs_green_button() {
   fi
 }
 
+# -- lunalab -----------------------------------------------------------------
 lunalab() {
   if [ "$USER" == "luna.user" ]; then  
      export SUPPRESS_LABEL_WARNING=True  
@@ -584,6 +657,7 @@ lunalab() {
   fi 
 }
 
+# -- create_deployment_in_apigw ----------------------------------------------
 create_deployment_in_apigw() {
 # Publish the API with an API Deployment to API Gateway
   if [ "$APIGW_DEPLOYMENT_OCID" != "" ]; then
@@ -615,6 +689,7 @@ EOF
   fi
 }
 
+# -- configure ---------------------------------------------------------------
 configure() {
   if cat env.sh | grep -q "__TO_FILL__"; then
     echo Found these variables:
@@ -637,11 +712,13 @@ configure() {
   fi
 } 
 
+# -- java_get_version --------------------------------------------------------
 java_get_version() {
   JAVA_VERSION=$(java -version 2>&1 | awk -F '"' '/version/ {print $2}')
   JAVA_VERSION_NUMBER=$(echo $JAVA_VERSION | awk -F '.' '{print $1}')
 }
 
+# -- java_home_exists --------------------------------------------------------
 java_home_exists() {
   if [ -d /$1 ]; then
     export JAVA_HOME=$1
@@ -653,6 +730,7 @@ java_home_exists() {
   return 1
 }
 
+# -- java_check_exact_version ------------------------------------------------
 java_check_exact_version() {
   java_get_version
   if [[ "$1" = "$JAVA_VERSION_NUMBER" ]]; then
@@ -663,6 +741,7 @@ java_check_exact_version() {
   fi
 }
 
+# -- java_find_version -------------------------------------------------------
 java_find_version() {
   JAVA_REQUEST=$1
   java_get_version
@@ -682,6 +761,7 @@ java_find_version() {
   fi
 }
 
+# -- get_certificate_validity ------------------------------------------------
 # Get the validity of the certificate $TF_VAR_certificate_ocid
 get_certificate_validity() {
   CERT_DATE_VALIDITY=`oci certs-mgmt certificate get --certificate-id $TF_VAR_certificate_ocid | jq -r '.data["current-version"].validity["time-of-validity-not-after"]'`
@@ -690,6 +770,7 @@ get_certificate_validity() {
   echo "Days left: $CERT_VALIDITY_DAY"
 }
 
+# -- certificate_create_update -----------------------------------------------
 # Create or Update with name $TF_VAR_dns_name with the certificate contained in $TF_VAR_certificate_dir
 certificate_create_update() {
   echo "Creating or Updating certificate $TF_VAR_dns_name"
@@ -705,6 +786,7 @@ certificate_create_update() {
   TF_VAR_certificate_ocid=`oci certs-mgmt certificate list --all --compartment-id $TF_VAR_compartment_ocid --name $TF_VAR_dns_name | jq -r .data.items[0].id`
 }
 
+# -- certificate_dns01_create ------------------------------------------------
 # Create a new certificate with DNS01
 certificate_dns01_create () {
   $BIN_DIR/tls_dns01_create.sh 
@@ -712,6 +794,7 @@ certificate_dns01_create () {
   export TF_VAR_certificate_dir=$PROJECT_DIR/src/tls/$TF_VAR_dns_name  
 }
 
+# -- certificate_dir_before_terraform ----------------------------------------
 certificate_dir_before_terraform() {
   if [ "$TF_VAR_dns_name" == "" ]; then
     echo "ERROR: certificate_dir_before_terraform: TF_VAR_dns_name not defined"
@@ -775,6 +858,7 @@ certificate_dir_before_terraform() {
   fi  
 }
 
+# -- certificate_post_deploy -------------------------------------------------
 # Certificate - Post Deploy
 certificate_post_deploy() {
   if [ "$TF_VAR_tls" == "new_http_01" ]; then
@@ -791,10 +875,11 @@ certificate_post_deploy() {
   fi  
 }
 
+# -- certificate_run_certbot_http_01 -----------------------------------------
 # Generate a certificate on compute
 certificate_run_certbot_http_01()
 {
-  if [ -z "$TF_VAR_certificate_email" ]; then
+  if [[ "$TF_VAR_certificate_email" == "" ]]; then
     error_exit "TF_VAR_certificate_email is not defined."
   fi   
 
@@ -805,6 +890,7 @@ certificate_run_certbot_http_01()
   export TF_VAR_certificate_dir=$PROJECT_DIR/target/certificate/$TF_VAR_dns_name
 }
 
+# -- scp_via_bastion ---------------------------------------------------------
 # SCP via Bastion
 # $1: source
 # $2: destination
@@ -866,29 +952,43 @@ function scp_via_bastion() {
 
 # done.txt
 FILE_DONE=$TARGET_DIR/done.txt
+# -- append_done -------------------------------------------------------------
 append_done() {
   echo "$1" >> $FILE_DONE
 }
 
+# -- build_deploy_apps -------------------------------------------------------
 build_deploy_apps() {
-    if [ "$TF_VAR_deploy_type" == "kubernetes" ]; then
-       export_to_configmap tf_vars.sh
-    fi 
-
-    # Build all apps
-    if [ "$TF_VAR_build_host" != "bastion" ]; then
-        for APP_NAME in `app_name_list_build`; do
-            src/app/$APP_NAME/build.sh
-            exit_on_error "Build App $APP_NAME"
+    # Project hooks must run even when this project inherits Terraform state
+    # from terraform_common and has no local target/terraform.tfstate.
+    if [ -f "$PROJECT_DIR/src/after_auto_env.sh" ]; then
+        . "$PROJECT_DIR/src/after_auto_env.sh"
+    fi
+    local on_bastion=false database_prepared=false
+    if is_local_bastion; then
+        on_bastion=true
+        export IS_BASTION=true
+    fi
+    # Migrate the schema before starting new application containers in either mode.
+    if [ "$TF_VAR_deploy_type" = kubernetes ] && [ -d "$PROJECT_DIR/src/app/db" ] && { [ "$TF_VAR_build_host" != bastion ] || [ "$on_bastion" = true ]; }; then
+        title "Prepare application database"
+        "$BIN_DIR/deploy_bastion.sh" || return 1
+        database_prepared=true
+    fi
+    if [ "$TF_VAR_deploy_type" = kubernetes ]; then export_to_configmap tf_vars.sh || return 1; fi
+    if [ "$TF_VAR_build_host" != bastion ] || [ "$on_bastion" = true ]; then
+        for APP_NAME in $(app_name_list_build); do
+            src/app/$APP_NAME/build.sh || return $?
         done
-    fi 
-
-    # Build the DB tables (via Bastion)
-    if [ -d src/app/db ] || [ "$TF_VAR_deploy_type" == "public_compute" ]; then
-        title "Deploy Bastion"
-        $BIN_DIR/deploy_bastion.sh
-        exit_on_error "Deploy Bastion"   
-    fi  
+    fi
+    if { [ -d src/app/db ] || [ "$TF_VAR_deploy_type" = public_compute ]; } && [ "$database_prepared" != true ]; then
+        "$BIN_DIR/deploy_bastion.sh" || return $?
+    fi
+    if [ "$on_bastion" = true ] && [ "$TF_VAR_deploy_type" = kubernetes ]; then
+        for APP_NAME in $(app_name_list_build); do
+            kubectl rollout status deployment -l "app=${TF_VAR_prefix}-${APP_NAME}" --timeout=300s || return $?
+        done
+    fi
 
     # Deploy
     title "Deploy $TF_VAR_deploy_type"

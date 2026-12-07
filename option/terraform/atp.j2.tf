@@ -31,7 +31,7 @@ resource "oci_database_autonomous_database" "starter_atp" {
   # XXXXX  
   #  whitelisted_ips                             = [ local.network_vcn.id ]
   # whitelisted_ips                              = [ "0.0.0.0/0" ]
-  subnet_id                                      = data.oci_core_subnet.starter_db_subnet.id
+  subnet_id                                      = local.network_db_subnet_id
   is_mtls_connection_required                    = false
   freeform_tags = local.freeform_tags
 }

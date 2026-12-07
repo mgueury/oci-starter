@@ -7,7 +7,7 @@ if [ "$PROJECT_DIR" == "" ]; then
 fi
 
 # Use the selected OCI CLI profile for Terraform too.
-if [ -n "$OCI_CLI_PROFILE" ]; then
+if [ -n "${OCI_CLI_PROFILE:-}" ]; then
     export OCI_CONFIG_FILE_PROFILE="$OCI_CLI_PROFILE"
 fi
 
@@ -15,8 +15,35 @@ if [ "$BIN_DIR" == "" ]; then
     export BIN_DIR=$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )
 fi
 
-export TARGET_DIR=$PROJECT_DIR/target
-mkdir -p $TARGET_DIR/logs
+export TARGET_DIR="$PROJECT_DIR/target"
+
+# -- run_starter_menu --------------------------------------------------------
+run_starter_menu() (
+    local command_file command
+    command_file=$(mktemp "${TMPDIR:-/tmp}/oci-starter-menu.XXXXXXXX") || return 1
+    trap 'rm -f -- "$command_file"' EXIT
+
+    cd "$PROJECT_DIR" || return 1
+    python3 "$BIN_DIR/starter_menu.py" "$command_file" || return $?
+    if [[ -s "$command_file" ]]; then
+        command=$(cat "$command_file") || return 1
+        eval "$command"
+    fi
+)
+
+case "$1" in
+    cleanup)
+        "$BIN_DIR/cleanup.sh"
+        exit $?
+        ;;
+    "")
+        run_starter_menu
+        exit $?
+        ;;
+    help) ;;
+    *) mkdir -p "$TARGET_DIR/logs" ;;
+esac
+
 if [ "$DATE_POSTFIX" == "" ]; then
     DATE_POSTFIX=`date '+%Y%m%d-%H%M%S'`
     START_EPOCH=`date '+%s'`
@@ -29,12 +56,13 @@ export ARG3=$3
 
 . "$BIN_DIR/build_lock.sh"
 
+# -- acquire_build_lock ------------------------------------------------------
 acquire_build_lock() {
     build_lock_acquire "$1" || exit 1
     build_lock_register_cleanup
 }
 
-# -- git_commit_before_build ------------------------------------------------
+# -- git_commit_before_build -------------------------------------------------
 # Save the project before deployment without including sibling projects in a
 # parent repository. Respect Git ignore rules and the configured commit hooks.
 git_commit_before_build() {
@@ -50,13 +78,13 @@ git_commit_before_build() {
     fi
 
     changes=$(git -C "$PROJECT_DIR" status --porcelain --untracked-files=normal -- .) || return 1
-    if [ -z "$changes" ]; then
+    if [[ "$changes" == "" ]]; then
         echo "Git checkpoint skipped: no project changes."
         return 0
     fi
 
     conflicts=$(git -C "$PROJECT_DIR" diff --name-only --diff-filter=U -- .) || return 1
-    if [ -n "$conflicts" ]; then
+    if [[ "$conflicts" != "" ]]; then
         echo "ERROR: resolve Git conflicts before deploying."
         exit 1
     fi
@@ -64,31 +92,19 @@ git_commit_before_build() {
     echo "Committing project changes before deployment."
     git -C "$PROJECT_DIR" add -A -- . || return 1
     if ! git -C "$PROJECT_DIR" commit --only -m "OCI Starter checkpoint before deployment" -- .; then
-        echo "WARNING: Git commit failed"
+        echo "ERROR: Git checkpoint failed; deployment stopped." >&2
+        return 1
     fi
 }
 
-if [ -z $ARG1 ]; then
-    COMMAND_FILE=$TARGET_DIR/command.txt 
-    if [ -f $COMMAND_FILE ]; then
-        rm $COMMAND_FILE
-    fi
-    if [ ! -f $COMMAND_FILE ]; then
-        python3 $BIN_DIR/starter_menu.py 
-        if [ -f $COMMAND_FILE ]; then
-        COMMAND=$(cat $COMMAND_FILE)
-        rm $COMMAND_FILE
-        # Execute the command from bash to avoid issue with terminal prompt
-        eval "$COMMAND"    
-        fi
-    fi
-elif [ "$ARG1" == "help" ]; then
+if [ "$ARG1" == "help" ]; then
     echo "--- BUILD ------------------------------------------------------------------------------------"
     echo "./starter.sh build                    - Build and deploy all"
     echo "./starter.sh build app                - Build the application (APP)"
     echo "./starter.sh unlock                   - Remove a stale build lock"
     echo "--- DESTROY ----------------------------------------------------------------------------------"
     echo "./starter.sh destroy                  - Destroy all"
+    echo "./starter.sh cleanup                  - Delete destroy archives and Terraform cache"
     echo "--- SSH --------------------------------------------------------------------------------------"
     echo "target/ssh_key_starter                - SSH private key"
     echo "./starter.sh ssh compute              - SSH to compute (Deployment: Compute)"
@@ -107,6 +123,9 @@ elif [ "$ARG1" == "help" ]; then
     echo "./starter.sh deploy bastion           - Deploy the bastion (+create DB tables)"
     echo "./starter.sh deploy compute           - Deploy APP and UI on Compute (Deployment: Compute)"
     echo "./starter.sh deploy oke               - Deploy APP and UI on OKE     (Deployment: Kubernetes)"
+    echo "--- METADATA ---------------------------------------------------------------------------------"
+    echo "./starter.sh metadata export_from_db  - Download this project's catalog metadata"
+    echo "./starter.sh metadata import_in_db    - Import local metadata into the catalog (replace)"
     echo "--- KUBECTL ----------------------------------------------------------------------------------"
     echo "./starter.sh env                      - Set environment variable like KUBECONFIG for Kubernetes"
     echo "kubectl get pods                      - Example of a command to check the PODs"
@@ -123,8 +142,8 @@ elif [ "$ARG1" == "build" ]; then
     acquire_build_lock "build"
     git_commit_before_build || exit 1
     if [ "$ARG2" == "app" ] || [ ! -d "${PROJECT_DIR}/src/terraform" ]; then
-        . ./starter.sh env -silent
-        build_deploy_apps
+        . ./starter.sh env -silent || exit $?
+        build_deploy_apps || exit $?
         # Done
         if [ -f $PROJECT_DIR/src/done.sh ]; then
             $PROJECT_DIR/src/done.sh
@@ -181,7 +200,7 @@ elif [ "$ARG1" == "ssh" ]; then
     if [ "$ARG2" == "compute" ]; then
         $BIN_DIR/ssh_compute.sh "${@:3}"
     elif [ "$ARG2" == "bastion" ]; then
-        $BIN_DIR/ssh_bastion.sh "${@:3}"
+        exec "$BIN_DIR/ssh_bastion.sh" "${@:3}"
     elif [ "$ARG2" == "db_node" ]; then
         $BIN_DIR/ssh_db_node.sh "${@:3}"
     else 
@@ -237,7 +256,7 @@ elif [ "$ARG1" == "frm" ]; then # From Resource Manager
         exit_on_error "build_all.sh --before_terraform"
     fi    
     . shared_infra_as_code.sh
-    . ./starter.sh env -silent
+    . ./starter.sh env -silent -terraform || exit $?
     resource_manager_variables_json
 
 elif [ "$ARG1" == "start" ]; then
@@ -264,6 +283,14 @@ elif [ "$ARG1" == "deploy" ]; then
         echo "Unknown command: $ARG1 $ARG2"
         exit 1
     fi    
+elif [ "$ARG1" == "metadata" ]; then
+    if [ "$#" -ne 2 ] || { [ "$ARG2" != export_from_db ] && [ "$ARG2" != import_in_db ]; }; then
+        echo 'Usage: ./starter.sh metadata {export_from_db|import_in_db}' >&2
+        exit 1
+    fi
+    metadata_operation=$ARG2
+    . "$PROJECT_DIR/starter.sh" env -silent || exit $?
+    catalog_metadata "$metadata_operation" || exit $?
 elif [ "$ARG1" == "unlock" ]; then
     build_lock_unlock_stale || exit 1
 elif [ "$ARG1" == "env" ]; then

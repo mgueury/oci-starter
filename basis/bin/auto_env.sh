@@ -1,26 +1,55 @@
 #!/usr/bin/env bash
 
 # PROJECT_DIR
-if [[ -z "${PROJECT_DIR}" ]]; then
+if [[ "${PROJECT_DIR}" == "" ]]; then
     echo "ERROR: PROJECT_DIR not set"
     exit 1
 fi
 # TARGET_DIR
-export TARGET_DIR=$PROJECT_DIR/target
+export TARGET_DIR="$PROJECT_DIR/target"
 export STATE_FILE=$TARGET_DIR/terraform.tfstate
 if [ ! -d $TARGET_DIR ]; then
     mkdir $TARGET_DIR
 fi
-if [ -d $PROJECT_DIR/../terraform_common ]; then
-   TERRAFORM_COMMON_DIR=$PROJECT_DIR/../terraform_common
-elif [ -d $PROJECT_DIR/../../terraform_common ]; then  
-   TERRAFORM_COMMON_DIR=$PROJECT_DIR/../../terraform_common
+if [[ "$PROJECT_DIR" == */terraform_common ]]; then
+    TERRAFORM_COMMON_DIR="$PROJECT_DIR"
+elif [ -d "$PROJECT_DIR/../terraform_common" ]; then
+    TERRAFORM_COMMON_DIR="$PROJECT_DIR/../terraform_common"
+elif [ -d "$PROJECT_DIR/../../terraform_common" ]; then
+    TERRAFORM_COMMON_DIR="$PROJECT_DIR/../../terraform_common"
 fi
 
 # BIN_DIR
-if [[ -z "${BIN_DIR}" ]]; then
+if [[ "${BIN_DIR}" == "" ]]; then
     export BIN_DIR=$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )
 fi
+
+# -ssh-only flag to start ssh faster
+OCI_STARTER_SSH_ONLY=false
+if [[ " $* " == *" -ssh-only "* ]]; then
+    OCI_STARTER_SSH_ONLY=true
+fi
+
+# -terraform flag to start terraform faster
+OCI_STARTER_TERRAFORM=false
+if [[ " $* " == *" -terraform "* ]]; then
+    OCI_STARTER_TERRAFORM=true
+fi
+
+# The shared_runtime bastion uses the published terraform_common settings for both accounts.
+OCI_STARTER_SHARED_RUNTIME=false
+if [ "$BIN_DIR" = /u01/apps/terraform_common/bin ]; then
+    bastion_user=$(id -un) || return 1
+    if [[ "$bastion_user" != opc && "$bastion_user" != root && "$OCI_STARTER_TERRAFORM" == true ]]; then
+        echo "Terraform provisioning requires a bastion administrator." >&2
+        return 1
+    fi
+    OCI_STARTER_SHARED_RUNTIME=true
+    TERRAFORM_COMMON_DIR="${BIN_DIR%/bin}"
+fi
+common_target="${TERRAFORM_COMMON_DIR:-}/target"
+starter_group_env="${TERRAFORM_COMMON_DIR:-}/../terraform_common_env.sh"
+
 # Detect if the script is started From Resource Manager 
 if [ -f $PROJECT_DIR/terraform.tfstate ]; then
     # If yes, link terraform.tfstate to target/terraform.tfstate 
@@ -45,9 +74,9 @@ process_terraform_tfvars() {
     # - normal     terraform.tfvars -> export
     # - create_sh  terraform.tfvars -> tf_vars.sh
     if [ "$1" == "create_sh" ]; then
-        if [[ "$PROJECT_DIR" != */terraform_common ]] && [ -f $TERRAFORM_COMMON_DIR/target/tf_vars.sh ]; then
-            # Start from GROUP_COMMON if it exist and overwrite the values
-            cp $TERRAFORM_COMMON_DIR/target/tf_vars.sh $TARGET_DIR/tf_vars.sh || return 1
+        local common_vars="${TERRAFORM_COMMON_DIR:-}/target/tf_vars.sh"
+        if [[ "$PROJECT_DIR" != */terraform_common ]] && [ -f "$common_vars" ]; then
+            cat "$common_vars" > "$TARGET_DIR/tf_vars.sh" || return 1
             # Remove the inherited prefix before saving this project's value.
             sed -E '/^[[:space:]]*export[[:space:]]+TF_VAR_prefix=/d' "$TARGET_DIR/tf_vars.sh" > "$TARGET_DIR/tf_vars.tmp" || return 1
             mv "$TARGET_DIR/tf_vars.tmp" "$TARGET_DIR/tf_vars.sh" || return 1
@@ -67,6 +96,7 @@ process_terraform_tfvars() {
             key="${line%%=*}"
             value="${line#*=}"
             key=$(echo "$key" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')
+            value=$(printf '%s' "$value" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')
             # Remove quotes from the value if present (e.g., "value" or 'value')
             value=$(echo "$value" | sed -E "s/^['\"](.*)['\"]$/\1/")
             # Check if key and value are not empty
@@ -76,18 +106,17 @@ process_terraform_tfvars() {
                     # Save the value after all 4 steps
                     if [ "$key_name" = "TF_VAR_prefix" ]; then
                         : # Already saved above, including profile and group overrides.
+                    elif [ "$key_name" = "TF_VAR_ssh_private_key" ]; then
+                        : # Keep private key contents out of the generated environment cache.
                     elif [ "$key_name" != "TF_VAR_public_ip_filters" ]; then
                         sed "s/export ${key_name}=.*/# ${key_name} overwritten/" $TARGET_DIR/tf_vars.sh > $TARGET_DIR/tf_vars.tmp 
                         mv $TARGET_DIR/tf_vars.tmp $TARGET_DIR/tf_vars.sh                    
-                        if [ "$key_name" = "TF_VAR_dns_other_names" ]; then
-                            printf 'export %s=%q\n' "${key_name}" "${!key_name}" >> $TARGET_DIR/tf_vars.sh
-                        else
-                            printf 'export %s="%s"\n' "${key_name}" "${!key_name}" >> $TARGET_DIR/tf_vars.sh
-                        fi
+                        # Preserve JSON lists, quotes and spaces as literal shell values.
+                        printf 'export %s=%q\n' "${key_name}" "${!key_name}" >> "$TARGET_DIR/tf_vars.sh"
                     else
                         printf '# public_ip_filters skipped\n' >> $TARGET_DIR/tf_vars.sh
                     fi
-                else
+                elif [ "$key_name" != "TF_VAR_ssh_private_key" ] || [ "$OCI_STARTER_TERRAFORM" = true ]; then
                     # Export 
                     export "${key_name}"="${value}"
                 fi
@@ -105,21 +134,28 @@ auto_echo "Order     File Name                             Settings from"
 auto_echo "-----     ---------                             -------------"
 
 # 1. target/tf_env.sh created by the terraform (created by the first build)
-if [ -f $TARGET_DIR/tf_env.sh ]; then
+if [ "$OCI_STARTER_SHARED_RUNTIME" = true ]; then
+    . "$common_target/tf_env.sh" || return 1
+    auto_echo "1         shared bastion build environment"
+elif [ -f $TARGET_DIR/tf_env.sh ]; then
     . $TARGET_DIR/tf_env.sh
     auto_echo "1         \$PROJECT_DIR/target/tf_env.sh         Terraform apply"
-elif [ -f $TERRAFORM_COMMON_DIR/target/tf_env.sh ]; then
-    . $TERRAFORM_COMMON_DIR/target/tf_env.sh
-    auto_echo "1         $TERRAFORM_COMMON_DIR/tf_env.sh      Terraform apply"
+elif [ -f "$common_target/tf_env.sh" ]; then
+    . "$common_target/tf_env.sh"
+    auto_echo "1         $common_target/tf_env.sh      Terraform apply"
 else
     auto_echo "1 SKIP    \$PROJECT_DIR/target/tf_env.sh         Terraform apply"
 fi 
-# Default to the project directory name; explicit settings below can override it.
-export TF_VAR_prefix="${PROJECT_DIR##*/}"
+# Default to the project directory name with hyphens in place of underscores.
+project_name="${PROJECT_DIR##*/}"
+export TF_VAR_prefix="${project_name//_/-}"
 
 # 2. terraform.tfvars
 auto_echo "2         terraform.tfvars                      Project"  
-process_terraform_tfvars read
+if [ -f "$PROJECT_DIR/terraform.tfvars" ] ||
+   { [ "$OCI_STARTER_SSH_ONLY" != true ] && [ "$PROJECT_DIR" != /u01/apps/terraform_common ]; }; then
+    process_terraform_tfvars read
+fi
 # 3. $HOME/.oci_starter_profile
 if [ -f $HOME/.oci_starter_profile ]; then
     . $HOME/.oci_starter_profile
@@ -128,24 +164,88 @@ else
     auto_echo "3 SKIP    \$HOME/.oci_starter_profile            User Home"
 fi 
 # 4. for groups, also in terraform_common_env.sh
-if [[ "$PROJECT_DIR" == */terraform_common ]]; then
-    # Do not load terraform_common_env.sh from terraform_common
+if [ "$OCI_STARTER_SHARED_RUNTIME" = true ] ||
+   { [[ "$PROJECT_DIR" == */terraform_common ]] && [ "$OCI_STARTER_SSH_ONLY" != true ]; }; then
     auto_echo "4 SKIP    terraform_common_env.sh               Group of Projects" 
-elif [ -f $TERRAFORM_COMMON_DIR/../terraform_common_env.sh ]; then
-    . $TERRAFORM_COMMON_DIR/../terraform_common_env.sh
+elif [ -f "$starter_group_env" ]; then
+    . "$starter_group_env"
     auto_echo "4         terraform_common_env.sh               Group of Projects"
 else
     auto_echo "4 SKIP    terraform_common_env.sh               Group of Projects" 
 fi
 
-# Kubernetes prefixes must be lowercase names with at most 63 characters.
+if [ "$OCI_STARTER_SHARED_RUNTIME" = true ]; then
+    case "$bastion_user" in
+        opc|root)
+            export TF_VAR_bastion_user=opc
+            ;;
+        *)
+            bastion_uid=$(id -u) || return 1
+            export OCI_STARTER_LOCAL_DEVELOPER=true
+            export TF_VAR_developer_bastion=true
+            export TF_VAR_bastion_user="$bastion_user"
+            export XDG_RUNTIME_DIR="/run/user/$bastion_uid"
+            export DOCKER_HOST="unix://$XDG_RUNTIME_DIR/docker.sock"
+            ;;
+    esac
+    export TF_VAR_build_host=terraform
+    export OCI_CLI_AUTH=instance_principal
+    export DB_USER="${TF_VAR_db_user:-}" DB_PASSWORD="${TF_VAR_db_password:-}"
+    export KUBECONFIG="$common_target/kubeconfig_starter"
+fi
+
+# Resolve user-specific connection settings after all configuration sources.
+export TF_VAR_bastion_user="${TF_VAR_bastion_user:-opc}"
+if ! [[ "$TF_VAR_bastion_user" =~ ^[a-z_][a-z0-9._-]*$ ]]; then
+    error_exit "Invalid bastion username"
+fi
+if [ "$TF_VAR_bastion_user" != opc ]; then
+    unset TF_VAR_ssh_private_key
+fi
+if [ "$OCI_STARTER_SHARED_RUNTIME" = false ] && [[ "${TF_VAR_ssh_private_path:-}" == "" ]]; then
+    ssh_key="${TERRAFORM_COMMON_DIR:+$TERRAFORM_COMMON_DIR/target/ssh_key_starter}"
+    if [[ "$TF_VAR_bastion_user" == opc && -f "$TARGET_DIR/ssh_key_starter" ]]; then
+        ssh_key="$TARGET_DIR/ssh_key_starter"
+    fi
+    if [ -f "$ssh_key" ]; then
+        ssh_key_dir=$(cd -- "${ssh_key%/*}" && pwd) || return 1
+        export TF_VAR_ssh_private_path="$ssh_key_dir/ssh_key_starter"
+    fi
+fi
+if [[ "${TF_VAR_db_user:-}" != "" ]]; then export DB_USER="$TF_VAR_db_user"; fi
+if [[ "${TF_VAR_db_password:-}" != "" ]]; then export DB_PASSWORD="$TF_VAR_db_password"; fi
+
+# SSH needs only the connection settings, including when invoked from the
+# minimal common runtime (which has no application Terraform configuration).
+if [ "$OCI_STARTER_SSH_ONLY" = true ]; then
+    [[ "${BASTION_IP:-}" != "" ]] || { error_exit "Bastion address is not configured"; return 1; }
+    [ -f "${TF_VAR_ssh_private_path:-}" ] || { error_exit "Bastion SSH private key was not found"; return 1; }
+    return 0
+fi
+
+# Terraform uses the administrator's key pair for provisioning.
+if [[ "$OCI_STARTER_SHARED_RUNTIME" = false && "$TF_VAR_bastion_user" = opc &&
+      -f "${TF_VAR_ssh_private_path:-}" && -f "$TF_VAR_ssh_private_path.pub" ]]; then
+    TF_VAR_ssh_public_key=$(cat "$TF_VAR_ssh_private_path.pub") || return 1
+    export TF_VAR_ssh_public_key
+    if [ "$OCI_STARTER_TERRAFORM" = true ]; then
+        TF_VAR_ssh_private_key=$(cat "$TF_VAR_ssh_private_path") || return 1
+        export TF_VAR_ssh_private_key
+    fi
+fi
+
+# Prefixes must be lowercase names with at most 63 characters.
 if [ "${#TF_VAR_prefix}" -gt 63 ] ||
     ! [[ "$TF_VAR_prefix" =~ ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$ ]]; then
     error_exit "Not a valid Kubernetes prefix: $TF_VAR_prefix; rename the project directory or configure prefix explicitly in terraform.tfvars"
+    return 1
 fi
 
 # Generate $TARGET_DIR/tf_vars.sh from terraform.tfvars with the __TO_FILL__ values found above
-process_terraform_tfvars create_sh || return 1
+# The bastion installer owns the published common settings files.
+if [ "$PROJECT_DIR" != /u01/apps/terraform_common ]; then
+    process_terraform_tfvars create_sh || return 1
+fi
 
 # Check commands that are typically missing
 if ! command -v jq &> /dev/null; then
@@ -237,7 +337,10 @@ if [ "$DEPLOY_WITH_DOCKER" == "true" ]; then
         if [[ " $HOST_ARCHITECTURES " != *" $HOST_ARCHITECTURE "* ]]; then
             # auto_echo "Docker cross-platform build - Host Architecture $HOST_ARCHITECTURE not in $HOST_ARCHITECTURES"        
             # A non-native image can be built only when the active Buildx builder supports it.
-            if docker buildx inspect --bootstrap 2>/dev/null | grep -Eq "(^|[[:space:],])${DOCKER_TARGET_PLATFORM}([,[:space:]]|$)"; then
+            if ! BUILDER_INFO=$(docker buildx inspect --bootstrap 2>&1); then
+                error_exit "Container builder inspection failed. Check the active Docker/Podman builder."
+            fi
+            if printf '%s\n' "$BUILDER_INFO" | grep -Eq "(^|[[:space:],])${DOCKER_TARGET_PLATFORM}([,[:space:]]|$)"; then
                 export DOCKER_DEFAULT_PLATFORM=$DOCKER_TARGET_PLATFORM
                 auto_echo "Docker cross-platform build - Host Architecture $HOST_ARCHITECTURE - DOCKER_DEFAULT_PLATFORM $DOCKER_TARGET_PLATFORM"
             else
@@ -317,13 +420,6 @@ else
     export OCI_STARTER_VARIABLES_SET=$TF_VAR_prefix
     get_user_details
 
-    # SSH keys
-    if [ "$TF_VAR_ssh_private_path" == "" ] && [ -f $TARGET_DIR/ssh_key_starter ]; then 
-        export TF_VAR_ssh_private_path=$TARGET_DIR/ssh_key_starter
-        export TF_VAR_ssh_public_key=$(cat $TARGET_DIR/ssh_key_starter.pub)
-        export TF_VAR_ssh_private_key=$(cat $TARGET_DIR/ssh_key_starter)
-    fi
-
     # Echo
     auto_echo TF_VAR_tenancy_ocid=$TF_VAR_tenancy_ocid
     auto_echo TF_VAR_compartment_ocid=$TF_VAR_compartment_ocid
@@ -340,8 +436,8 @@ else
     if [ "$TF_VAR_deploy_type" == "kubernetes" ] || [ "$TF_VAR_deploy_type" == "function" ] || [ "$TF_VAR_deploy_type" == "container_instance" ] || [ -f $PROJECT_DIR/src/terraform/oke.tf ]; then
         export TF_VAR_email=mail@domain.com
         auto_echo TF_VAR_email=$TF_VAR_email
-        if [ -f ${TERRAFORM_COMMON_DIR}/target/kubeconfig_starter ]; then
-            export KUBECONFIG="$(realpath "${TERRAFORM_COMMON_DIR}/target/kubeconfig_starter")"
+        if [ -f "$common_target/kubeconfig_starter" ]; then
+            export KUBECONFIG="$(realpath "$common_target/kubeconfig_starter")"
         else 
             # If not, it will be downloaded in $TARGET_DIR
             export KUBECONFIG=${TARGET_DIR}/kubeconfig_starter
@@ -475,12 +571,13 @@ if [ -f $STATE_FILE ]; then
             # Ideally BASTION_PROXY_COMMAND should be not used. But passing a empty value does not work...
             export COMPUTE_IP=$BASTION_IP
         fi
-        export BASTION_USER_HOST="opc@$BASTION_IP"
-        export BASTION_PROXY_COMMAND="ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -W %h:%p $BASTION_USER_HOST"
+        export BASTION_USER_HOST="$TF_VAR_bastion_user@$BASTION_IP"
+        printf -v BASTION_PROXY_COMMAND 'ssh -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -i %q -W %%h:%%p %q' "$TF_VAR_ssh_private_path" "$BASTION_USER_HOST"
+        export BASTION_PROXY_COMMAND
     else 
         # export Ex: BASTION_COMMAND="ssh -i <privateKey>-o ProxyCommand=\"ssh -i <privateKey> -W %h:%p -p 22 ocid1.bastionsession.oc1.eu-frankfurt-1.xxxxxxxx@host.bastion.eu-frankfurt-1.oci.oraclecloud.com\" -p 22 opc@10.0.1.97"
         export BASTION_USER_HOST=`echo $BASTION_COMMAND | sed "s/.*ocid1.bastionsession/ocid1.bastionsession/" | sed "s/oci\.oraclecloud\.com.*/oci\.oraclecloud\.com/"`
-        export BASTION_IP=`echo $BASTION_COMMAND | sed "s/.*opc@//"`
+        export BASTION_IP=`echo $BASTION_COMMAND | sed "s/.*@//"`
         export BASTION_PROXY_COMMAND="ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -W %h:%p $BASTION_USER_HOST"
     fi
 

@@ -5,7 +5,7 @@ if [ "$PROJECT_DIR" == "" ]; then
 fi  
 cd $PROJECT_DIR
 
-. starter.sh env -silent
+. starter.sh env -silent -terraform || exit $?
 . $BIN_DIR/shared_infra_as_code.sh
 cd $PROJECT_DIR/src/terraform
 

@@ -23,7 +23,7 @@ resource "oci_core_instance" "starter_db_free" {
   }
 
   create_vnic_details {
-    subnet_id                 = data.oci_core_subnet.starter_db_subnet.id
+    subnet_id                 = local.network_db_subnet_id
     display_name              = "Primaryvnic"
     assign_public_ip          = false
     assign_private_dns_record = true

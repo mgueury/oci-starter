@@ -17,7 +17,7 @@ resource "oci_mysql_mysql_db_system" "starter_mysql" {
   availability_domain = local.availability_domain_name
   compartment_id      = local.lz_db_cmp_ocid
   shape_name          = "MySQL.2"
-  subnet_id           = data.oci_core_subnet.starter_db_subnet.id
+  subnet_id           = local.network_db_subnet_id
   freeform_tags       = local.freeform_tags
 }
 

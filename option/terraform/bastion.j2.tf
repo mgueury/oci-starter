@@ -22,7 +22,7 @@ resource "oci_bastion_bastion" "starter_bastion" {
   name = "${var.prefix}-bastion"
   bastion_type     = "STANDARD"
   compartment_id   = var.compartment_ocid
-  target_subnet_id =  data.oci_core_subnet.starter_app_subnet.id
+  target_subnet_id =  local.network_app_subnet_id
   freeform_tags = local.freeform_tags      
   client_cidr_block_allow_list = [
     "0.0.0.0/0"
@@ -73,7 +73,7 @@ resource "oci_core_instance" "starter_bastion" {
   }
   
   create_vnic_details {
-    subnet_id                 = data.oci_core_subnet.starter_web_subnet.id
+    subnet_id                 = local.network_web_subnet_id
     display_name              = "Primaryvnic"
     assign_public_ip          = true
     assign_private_dns_record = true

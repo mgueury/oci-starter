@@ -24,7 +24,7 @@ resource oci_apigateway_gateway starter_apigw {
   compartment_id = local.lz_app_cmp_ocid
   display_name  = "${var.prefix}-apigw"
   endpoint_type = "PUBLIC"
-  subnet_id = data.oci_core_subnet.starter_web_subnet.id
+  subnet_id = local.network_web_subnet_id
   freeform_tags = local.freeform_tags
 
 {%- if tls is defined %}

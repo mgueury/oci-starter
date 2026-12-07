@@ -7,6 +7,7 @@ cd $PROJECT_DIR
 SECONDS=0
 BUILD_MODE="ALL"
 
+# -- before_terraform --------------------------------------------------------
 before_terraform() {
     # Custom code before terraform
     if [ -f $PROJECT_DIR/src/before_terraform.sh ]; then
@@ -26,6 +27,7 @@ before_terraform() {
     fi  
 }
 
+# -- terraform ---------------------------------------------------------------
 terraform() {
     title "Terraform Apply"
     $BIN_DIR/terraform_apply.sh $1 -no-color 

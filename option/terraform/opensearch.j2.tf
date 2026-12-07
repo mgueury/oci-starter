@@ -43,7 +43,7 @@ resource "oci_opensearch_opensearch_cluster" "starter_opensearch" {
   opendashboard_node_host_ocpu_count = 1
   software_version                   = "2.19.1"
   subnet_compartment_id              = local.lz_network_cmp_ocid
-  subnet_id                          = data.oci_core_subnet.starter_db_subnet.id
+  subnet_id                          = local.network_db_subnet_id
   vcn_compartment_id                 = local.lz_network_cmp_ocid
   vcn_id                             = local.network_vcn.id
 

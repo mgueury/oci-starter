@@ -7,6 +7,7 @@ fi
 cd $PROJECT_DIR
 . starter.sh env -silent
 
+# -- add_api_portal ----------------------------------------------------------
 add_api_portal() {
     PARAM=$1
     if [ "$APIGW_DEPLOYMENT_OCID" != "" ]; then

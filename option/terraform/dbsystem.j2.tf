@@ -64,7 +64,7 @@ resource "oci_database_db_system" "starter_dbsystem" {
 
   shape                   = "VM.Standard.E4.Flex"
   cpu_core_count          = ##cpu_core_count##
-  subnet_id               = data.oci_core_subnet.starter_db_subnet.id
+  subnet_id               = local.network_db_subnet_id
   ssh_public_keys         = [local.ssh_public_key]
   display_name            = "${var.prefix}db"
   hostname                = "${var.prefix}db"
