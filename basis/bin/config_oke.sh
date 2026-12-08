@@ -137,7 +137,7 @@ k8s_create_db_secret
 
 # Create ocirsecret with DOCKER_TOKEN 
 case ",${TF_VAR_terraform_common:-}," in
-    *,oke,*) bash "$BIN_DIR/config_oke_ocir_refresh.sh" || exit $? ;;
+    *,oke,*) bash "$BIN_DIR/config_oke_ocir_refresher.sh" || exit $? ;;
     *) k8s_create_ocirsecret || exit $? ;;
 esac
 
