@@ -47,8 +47,8 @@ if [ "$BIN_DIR" = /u01/apps/terraform_common/bin ]; then
     OCI_STARTER_SHARED_RUNTIME=true
     TERRAFORM_COMMON_DIR="${BIN_DIR%/bin}"
 fi
-common_target="${TERRAFORM_COMMON_DIR:-}/target"
-starter_group_env="${TERRAFORM_COMMON_DIR:-}/../terraform_common_env.sh"
+TERRAFORM_COMMON_TARGET="${TERRAFORM_COMMON_DIR:-}/target"
+TERRAFORM_COMMON_ENV="${TERRAFORM_COMMON_DIR:-}/../terraform_common_env.sh"
 
 # Detect if the script is started From Resource Manager 
 if [ -f $PROJECT_DIR/terraform.tfstate ]; then
@@ -68,6 +68,7 @@ else
     unset SILENT_MODE
 fi 
 
+# -- process_terraform_tfvars ------------------------------------------------
 # Function to parse a .tfvars file and export TF_VAR_variables
 process_terraform_tfvars() {
     # 2 modes 
@@ -135,14 +136,14 @@ auto_echo "-----     ---------                             -------------"
 
 # 1. target/tf_env.sh created by the terraform (created by the first build)
 if [ "$OCI_STARTER_SHARED_RUNTIME" = true ]; then
-    . "$common_target/tf_env.sh" || return 1
-    auto_echo "1         shared bastion build environment"
+    . "$TERRAFORM_COMMON_TARGET/tf_env.sh" || return 1
+    auto_echo "1         \$TERRAFORM_COMMON_TARGET/tf_env.sh    Terraform apply ($TERRAFORM_COMMON_DIR)"
 elif [ -f $TARGET_DIR/tf_env.sh ]; then
     . $TARGET_DIR/tf_env.sh
     auto_echo "1         \$PROJECT_DIR/target/tf_env.sh         Terraform apply"
-elif [ -f "$common_target/tf_env.sh" ]; then
-    . "$common_target/tf_env.sh"
-    auto_echo "1         $common_target/tf_env.sh      Terraform apply"
+elif [ -f "$TERRAFORM_COMMON_TARGET/tf_env.sh" ]; then
+    . "$TERRAFORM_COMMON_TARGET/tf_env.sh"
+    auto_echo "1         \$TERRAFORM_COMMON_TARGET/tf_env.sh    Terraform apply ($TERRAFORM_COMMON_DIR)"
 else
     auto_echo "1 SKIP    \$PROJECT_DIR/target/tf_env.sh         Terraform apply"
 fi 
@@ -167,8 +168,8 @@ fi
 if [ "$OCI_STARTER_SHARED_RUNTIME" = true ] ||
    { [[ "$PROJECT_DIR" == */terraform_common ]] && [ "$OCI_STARTER_SSH_ONLY" != true ]; }; then
     auto_echo "4 SKIP    terraform_common_env.sh               Group of Projects" 
-elif [ -f "$starter_group_env" ]; then
-    . "$starter_group_env"
+elif [ -f "$TERRAFORM_COMMON_ENV" ]; then
+    . "$TERRAFORM_COMMON_ENV"
     auto_echo "4         terraform_common_env.sh               Group of Projects"
 else
     auto_echo "4 SKIP    terraform_common_env.sh               Group of Projects" 
@@ -281,6 +282,7 @@ if [ "$TF_VAR_deploy_type" == "hosted_app" ] && ! command -v oci >/dev/null 2>&1
     error_exit "OCI CLI not found. Install it before building a hosted app."
 fi
 
+# -- _starter_completions ----------------------------------------------------
 # Autocomplete in bash
 _starter_completions()
 {
@@ -436,8 +438,8 @@ else
     if [ "$TF_VAR_deploy_type" == "kubernetes" ] || [ "$TF_VAR_deploy_type" == "function" ] || [ "$TF_VAR_deploy_type" == "container_instance" ] || [ -f $PROJECT_DIR/src/terraform/oke.tf ]; then
         export TF_VAR_email=mail@domain.com
         auto_echo TF_VAR_email=$TF_VAR_email
-        if [ -f "$common_target/kubeconfig_starter" ]; then
-            export KUBECONFIG="$(realpath "$common_target/kubeconfig_starter")"
+        if [ -f "$TERRAFORM_COMMON_TARGET/kubeconfig_starter" ]; then
+            export KUBECONFIG="$(realpath "$TERRAFORM_COMMON_TARGET/kubeconfig_starter")"
         else 
             # If not, it will be downloaded in $TARGET_DIR
             export KUBECONFIG=${TARGET_DIR}/kubeconfig_starter
@@ -572,6 +574,7 @@ if [ -f $STATE_FILE ]; then
             export COMPUTE_IP=$BASTION_IP
         fi
         export BASTION_USER_HOST="$TF_VAR_bastion_user@$BASTION_IP"
+        # ask-new would be more secure ? 
         printf -v BASTION_PROXY_COMMAND 'ssh -o StrictHostKeyChecking=no -o IdentitiesOnly=yes -i %q -W %%h:%%p %q' "$TF_VAR_ssh_private_path" "$BASTION_USER_HOST"
         export BASTION_PROXY_COMMAND
     else 
