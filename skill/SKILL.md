@@ -115,3 +115,27 @@ The helper applies defaults, sends every resolved allowed option as a starter en
 - If the endpoint download fails, show the HTTP error and retain the intended URL; do not substitute a different template.
 - If the generated layout differs from expectations, follow its README and report the difference.
 - If an option needed by the desired architecture has no endpoint mapping, state that limitation and inspect the generated README before setting it manually.
+
+## Maintain local catalog metadata
+
+Apply catalog steps only when the application belongs to a Kubernetes installation
+that uses the application catalog, or when the user explicitly requests catalog integration.
+For standalone compute deployments, skip catalog generation, imports, synchronization,
+and catalog-specific folder/prefix identity checks unless explicitly requested. Do not
+report skipped catalog work as incomplete deployment work. A bastion alone does not
+make an application part of a catalog installation.
+
+For applicable projects, follow [references/catalog-metadata.md](references/catalog-metadata.md)
+after creation or meaningful application changes. Use the bundled
+`scripts/catalog_metadata.py` helper to collect project/Git facts, validate a proposed
+export-format directory and apply ownership-aware updates. Generate a concise user
+overview, complete project history, architecture at overview and detailed levels, and
+an editable Mermaid diagram. Explain the architecture to an IT reader who is new to
+this application, using the structured, application-focused format and balanced
+top-to-bottom diagram layout in that reference. Preserve manual edits; report
+identity or ownership conflicts.
+Write the overview to `generated_description` and retain the manual `description`.
+Generation is local: show the explicit catalog import command and laptop synchronization
+instructions, but do not import, provision, execute profiles or create commits for metadata.
+The existing bastion deployment workflow can automatically import metadata, preserving
+the catalog manual description, when the catalog CLI is installed.

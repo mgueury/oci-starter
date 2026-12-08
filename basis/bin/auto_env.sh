@@ -572,7 +572,7 @@ if [ -f $STATE_FILE ]; then
             export COMPUTE_IP=$BASTION_IP
         fi
         export BASTION_USER_HOST="$TF_VAR_bastion_user@$BASTION_IP"
-        printf -v BASTION_PROXY_COMMAND 'ssh -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -i %q -W %%h:%%p %q' "$TF_VAR_ssh_private_path" "$BASTION_USER_HOST"
+        printf -v BASTION_PROXY_COMMAND 'ssh -o StrictHostKeyChecking=no -o IdentitiesOnly=yes -i %q -W %%h:%%p %q' "$TF_VAR_ssh_private_path" "$BASTION_USER_HOST"
         export BASTION_PROXY_COMMAND
     else 
         # export Ex: BASTION_COMMAND="ssh -i <privateKey>-o ProxyCommand=\"ssh -i <privateKey> -W %h:%p -p 22 ocid1.bastionsession.oc1.eu-frankfurt-1.xxxxxxxx@host.bastion.eu-frankfurt-1.oci.oraclecloud.com\" -p 22 opc@10.0.1.97"
