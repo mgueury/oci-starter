@@ -63,7 +63,8 @@ class SecretRefresh:
             return subprocess.run(
                 ['kubectl', '--request-timeout=15s', '-n', self.namespace, *args],
                 input=json.dumps(payload) if payload is not None else None,
-                text=True, capture_output=True, timeout=25, env=env,
+                universal_newlines=True, stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE, timeout=25, env=env,
             )
         except (OSError, subprocess.TimeoutExpired):
             raise Failure('Command unavailable or timed out') from None
@@ -92,7 +93,8 @@ class SecretRefresh:
             # Use the same exported helper as Docker login.
             result = subprocess.run(
                 ['/bin/bash', '-c', 'ocir_acquire_token "$@"', 'ocir_acquire_token', self.host, self.region],
-                env=env, check=True, capture_output=True, text=True, timeout=90,
+                env=env, check=True, universal_newlines=True,
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=90,
             )
         except (OSError, subprocess.SubprocessError):
             raise Failure('Fresh registry token acquisition or lifetime validation failed') from None
@@ -153,7 +155,11 @@ class SecretRefresh:
         annotations = (secret or {}).get('metadata', {}).get('annotations', {})
         if annotations.get(MANAGED) == 'bastion':
             try:
-                expiry = int(datetime.datetime.fromisoformat(annotations[EXPIRY].replace('Z', '+00:00')).timestamp())
+                # iso() writes UTC timestamps; accept both UTC suffix forms.
+                expiry = int(datetime.datetime.strptime(
+                    annotations[EXPIRY].replace('+00:00', 'Z'),
+                    '%Y-%m-%dT%H:%M:%SZ',
+                ).replace(tzinfo=datetime.timezone.utc).timestamp())
             except (KeyError, ValueError, TypeError):
                 raise Failure('Managed registry expiry is unknown; check bastion renewal status') from None
             if expiry < now() + 600:
