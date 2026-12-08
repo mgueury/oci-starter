@@ -37,7 +37,10 @@ if [ "$TF_VAR_bastion_user" != opc ]; then
 command -v sqlplus >/dev/null || { echo "SQL*Plus is missing; ask the administrator to install it on the bastion." >&2; exit 1; }
 command -v rsync >/dev/null || { echo "rsync is missing; ask the administrator to install it on the bastion." >&2; exit 1; }
 for path in "$HOME/compute" "$HOME/app" "$HOME/app/db" "$HOME/target"; do
-    test ! -L "$path" || { echo "Refusing symlinked database staging directory" >&2; exit 1; }
+    if test -L "$path"; then
+        echo "Refusing symlinked database staging directory" >&2
+        exit 1
+    fi
 done
 umask 077
 mkdir -p "$HOME/compute" "$HOME/app/db" "$HOME/target"
@@ -47,7 +50,7 @@ chmod 700 "$HOME/compute" "$HOME/app" "$HOME/app/db" "$HOME/target"'
     mkdir -p "$BASTION_DIR/compute" "$BASTION_DIR/app/db"
     cp "$BIN_DIR/compute/shared_compute.sh" "$BIN_DIR/compute/ocir_secret_refresh.py" \
         "$BIN_DIR/compute/rebuild.sh" "$BASTION_DIR/compute/"
-    rsync -a --exclude='ssh_key*' --exclude='id_*' --exclude='*.pem' --exclude='*.key' --exclude='.env*' --exclude='__pycache__' src/app/db/ "$BASTION_DIR/app/db/"
+    rsync -a --exclude='ssh_key*' --exclude='*.pem' --exclude='*.key' --exclude='.env*' --exclude='__pycache__' src/app/db/ "$BASTION_DIR/app/db/"
     # Export only database-build settings, never the laptop's SSH/API private keys,
     # kubeconfig, administrator SSO settings, or the full Terraform runtime.
     export TF_VAR_developer_bastion=true
@@ -71,6 +74,7 @@ ENV
     exit 0
 fi
 
+# -- scp_or_rsync ------------------------------------------------------------
 function scp_or_rsync() {
     if command -v rsync &> /dev/null; then
 
@@ -90,6 +94,7 @@ function scp_or_rsync() {
     fi
 }
 
+# -- setup_bastion_dir -------------------------------------------------------
 function setup_bastion_dir() {
     if [ "$TF_VAR_deploy_type" == "public_compute" ] && [ "$TF_VAR_build_host" != "bastion" ]; then
         BASTION_DIR=$TARGET_DIR/compute
@@ -125,6 +130,7 @@ function setup_bastion_dir() {
     fi
 }
 
+# -- scp_bastion -------------------------------------------------------------
 function scp_bastion() {
     # If 
     # - During TestSuite

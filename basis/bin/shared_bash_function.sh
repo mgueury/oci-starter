@@ -60,7 +60,12 @@ catalog_metadata() {
     fi
     command -v rsync >/dev/null || { echo 'Install rsync to synchronize catalog metadata.' >&2; return 1; }
     # This per-account, per-project directory is separate from database staging.
-    ssh "${catalog_options[@]}" "$catalog_host" "set -e; umask 077; for path in \"\$HOME/catalog-metadata\" \"\$HOME/catalog-metadata/$catalog_app\" \"\$HOME/catalog-metadata/$catalog_app/metadata\"; do test ! -L \"\$path\" || exit 1; mkdir -p \"\$path\"; done" || return $?
+    ssh "${catalog_options[@]}" "$catalog_host" "set -e; umask 077; for path in \"\$HOME/catalog-metadata\" \"\$HOME/catalog-metadata/$catalog_app\" \"\$HOME/catalog-metadata/$catalog_app/metadata\"; do
+    if test -L \"\$path\"; then
+        exit 1
+    fi
+    mkdir -p \"\$path\"
+done" || return $?
     printf -v catalog_transport 'ssh -o BatchMode=yes -o StrictHostKeyChecking=yes'
     if [[ "$catalog_key_path" != "" ]]; then
         printf -v catalog_transport '%s -i %q' "$catalog_transport" "$catalog_key_path"

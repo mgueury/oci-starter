@@ -4,7 +4,10 @@ set -eo pipefail
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 . "$SCRIPT_DIR/../starter.sh" env -no-auto -silent
 set +x
-[ "${TF_VAR_bastion_user:-opc}" = opc ] || { echo 'Registry refresher setup requires the bastion administrator.' >&2; exit 1; }
+if [ "${TF_VAR_bastion_user:-opc}" != opc ]; then
+    echo 'Registry refresher setup requires the bastion administrator.' >&2
+    exit 1
+fi
 OCI_REFRESH_KEY=${OKE_OCID: -12}
 if [[ ! "$OCI_REFRESH_KEY" =~ ^[a-zA-Z0-9]{12}$ ]]; then
     echo 'The OKE cluster OCID must end with 12 alphanumeric characters.' >&2
