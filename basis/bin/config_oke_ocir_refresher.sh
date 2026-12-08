@@ -5,6 +5,12 @@ SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 . "$SCRIPT_DIR/../starter.sh" env -no-auto -silent
 set +x
 [ "${TF_VAR_bastion_user:-opc}" = opc ] || { echo 'Registry refresher setup requires the bastion administrator.' >&2; exit 1; }
+OCI_REFRESH_KEY=${OKE_OCID: -12}
+if [[ ! "$OCI_REFRESH_KEY" =~ ^[a-zA-Z0-9]{12}$ ]]; then
+    echo 'The OKE cluster OCID must end with 12 alphanumeric characters.' >&2
+    exit 1
+fi
+export OCI_REFRESH_KEY
 export OCI_REFRESH_STAGE
 OCI_REFRESH_STAGE=$(mktemp -d)
 chmod 700 "$OCI_REFRESH_STAGE"
@@ -13,8 +19,6 @@ SSH=(ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -i "$TF_VAR_ssh_private_p
 "${SSH[@]}" 'curl -fsS -H "Authorization: Bearer Oracle" http://169.254.169.254/opc/v2/instance/' > "$OCI_REFRESH_STAGE/instance.json"
 export OCI_REFRESH_INSTANCE
 OCI_REFRESH_INSTANCE=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["id"])' "$OCI_REFRESH_STAGE/instance.json")
-export OCI_REFRESH_KEY
-OCI_REFRESH_KEY=$(printf '%s' "$OKE_OCID" | shasum -a 256 | cut -c1-12)
 # OCI IAM policy is provisioned by the tenancy administrator. Never create or
 # rewrite tenancy policies or dynamic groups as a side effect of installation.
 echo 'Using pre-provisioned bastion instance-principal IAM permissions.'
