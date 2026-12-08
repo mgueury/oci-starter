@@ -312,7 +312,7 @@ if [ "$DEPLOY_WITH_DOCKER" == "true" ]; then
     if [ "$TF_VAR_deploy_type" == "hosted_app" ]; then
         # Generative AI Hosted Deployments only accept linux/amd64 artifacts.
         # This must not depend on the architecture of a Terraform compute shape.
-        DOCKER_TARGET_PLATFORM="linux/amd64"
+        export DOCKER_TARGET_PLATFORM="linux/amd64"
         # docker_build consumes this value. Without it, its fallback selects the
         # local machine architecture, which produces ARM64 images on Apple
         # Silicon and leaves the Hosted Deployment in NEEDS_ATTENTION.
@@ -320,15 +320,15 @@ if [ "$DEPLOY_WITH_DOCKER" == "true" ]; then
     elif [ "$TF_VAR_infra_as_code" == "from_resource_manager" ]; then
         # Resource Manager run on ARM processor. So, docker is in ARM mode too...
         export TF_VAR_instance_shape="VM.Standard.A1.Flex"
-        DOCKER_TARGET_PLATFORM="linux/arm64"
+        export DOCKER_TARGET_PLATFORM="linux/arm64"
         export DOCKER_DEFAULT_PLATFORM="$DOCKER_TARGET_PLATFORM"
     else
         if [ "$TF_VAR_instance_shape" == "VM.Standard.A1.Flex" ]; then
-            DOCKER_TARGET_PLATFORM="linux/arm64"
+            export DOCKER_TARGET_PLATFORM="linux/arm64"
             DESIRED_PLATFORM="ARM (aarch64)"
             HOST_ARCHITECTURES="arm64 aarch64"
         else
-            DOCKER_TARGET_PLATFORM="linux/amd64"
+            export DOCKER_TARGET_PLATFORM="linux/amd64"
             DESIRED_PLATFORM="X86_64"
             HOST_ARCHITECTURES="x86_64 amd64"
         fi
