@@ -490,9 +490,9 @@ get_user_details() {
     elif [ -f $HOME/.oci/config ]; then
         ## Get the [DEFAULT] config
         if [[ "$OCI_CLI_PROFILE" == "" ]]; then
-            OCI_PRO=DEFAULT
+            OCI_CONFIG_FILE_PROFILE=DEFAULT
         else 
-            OCI_PRO=$OCI_CLI_PROFILE
+            OCI_CONFIG_FILE_PROFILE=$OCI_CLI_PROFILE
         fi    
         sed -n -e "/\[$OCI_PRO\]/,$$p" $HOME/.oci/config > /tmp/ociconfig
         export TF_VAR_current_user_ocid="$(sed -n -E 's/^[[:space:]]*user[[:space:]]*=[[:space:]]*//p' /tmp/ociconfig | head -1)"
