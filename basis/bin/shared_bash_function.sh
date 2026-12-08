@@ -91,8 +91,9 @@ app_name_list_build() {
     ls -d $PROJECT_DIR/src/app/*/build.sh | sort -g | sed "s#.*src/app/##g" | sed "s#/build\.sh##"
 }
 
-# -- build_function ----------------------------------------------------------
-build_function() {
+# -- build_docker_function --------------------------------------------------
+build_docker_function() {
+    # See https://docs.oracle.com/en-us/iaas/Content/Functions/Tasks/functionscreatingfirst.htm
     # Build the function
     get_docker_prefix
     fn create context ${TF_VAR_region} --provider oracle
@@ -129,6 +130,7 @@ build_function() {
         exit_on_error "build_function - terraform apply"
     fi
 }
+
 
 # -- build_archive_function --------------------------------------------------
 build_archive_function() (

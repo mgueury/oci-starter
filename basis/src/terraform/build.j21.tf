@@ -91,7 +91,7 @@ resource "null_resource" "build_deploy" {
             exit_on_error "Deploy $TF_VAR_deploy_type"        
         fi
         
-        build_deploy_apps
+        build_deploy_apps || exit $?
 
         title "Terraform: Export Variables"
         ./starter.sh frm
