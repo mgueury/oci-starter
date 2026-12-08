@@ -592,7 +592,7 @@ resource "oci_identity_policy" "starter_oke_bastion_policy" {
         # Test_suite and home_region!=deployed_region
         "allow any-user to manage repos in compartment id ${local.lz_serv_cmp_ocid} where request.principal.id='${data.oci_core_instance.starter_bastion.id}'",
         # OCIR Auto-Refresh
-        "allow any-user to use clusters in compartment id ${local.lz_app_cmp_ocid} where all {request.principal.id = '${oci_core_instance.starter_bastion.id}', target.cluster.id = '${local.local_oke_ocid}'}"
+        "allow any-user to use clusters in compartment id ${local.lz_app_cmp_ocid} where all {request.principal.id = '${data.oci_core_instance.starter_bastion.id}', target.cluster.id = '${local.local_oke_ocid}'}"
      ]
     freeform_tags = local.freeform_tags
 }
