@@ -120,14 +120,6 @@ variable "certificate_ocid" {
   description = "Certificate OCID"
 }
 
-# OCI IAM Identity Domains SSO. Terraform creates the OIDC client and session
-# cookie secret when this is enabled.
-variable "oci_sso_enabled" {
-  type        = bool
-  default     = false
-  description = "Enable OCI IAM Identity Domains SSO at the shared OKE Gateway"
-}
-
 # Infrastructure as code
 variable "infra_as_code" {
   default     = null

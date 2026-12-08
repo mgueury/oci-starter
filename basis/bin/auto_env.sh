@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-
 # PROJECT_DIR
 if [[ "${PROJECT_DIR}" == "" ]]; then
     echo "ERROR: PROJECT_DIR not set"
