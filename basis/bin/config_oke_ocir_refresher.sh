@@ -28,9 +28,9 @@ import json,os,subprocess
 from pathlib import Path
 e=os.environ;stage=Path(e['OCI_REFRESH_STAGE']);key=e['OCI_REFRESH_KEY'];runtime='/opt/oci-starter/ocir-refresh/'+key
 k=['kubectl','-n','default']
-def apply(obj):subprocess.run(k+['apply','-f','-'],input=json.dumps(obj),text=True,check=True,stdout=subprocess.DEVNULL)
+def apply(obj):subprocess.run(k+['apply','-f','-'],input=json.dumps(obj),universal_newlines=True,check=True,stdout=subprocess.DEVNULL)
 for kind,name in [('secret','ocirsecret'),('configmap','ocir-refresh-status')]:
- r=subprocess.run(k+['get',kind,name,'--ignore-not-found','-o','name'],text=True,capture_output=True,check=True)
+ r=subprocess.run(k+['get',kind,name,'--ignore-not-found','-o','name'],universal_newlines=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,check=True)
  if not r.stdout.strip():
   obj={'apiVersion':'v1','kind':kind.capitalize() if kind=='secret' else 'ConfigMap','metadata':{'name':name,'namespace':'default'}}
   if kind=='secret':obj.update(type='kubernetes.io/dockerconfigjson',data={'.dockerconfigjson':'eyJhdXRocyI6e319'})
