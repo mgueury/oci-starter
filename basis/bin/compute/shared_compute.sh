@@ -701,7 +701,8 @@ command = [
 ]
 for attempt in range(3):
     try:
-        result = subprocess.run(command, check=True, capture_output=True, text=True, timeout=25)
+        result = subprocess.run(command, check=True, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, universal_newlines=True, timeout=25)
         token = json.loads(result.stdout)['data']['token']
         part = token.split('.')[1]
         expiry = json.loads(base64.urlsafe_b64decode(part + '=' * (-len(part) % 4)))['exp']
