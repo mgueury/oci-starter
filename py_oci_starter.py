@@ -990,6 +990,7 @@ def create_output_dir():
                 cp_terraform("function_part2.j2.tf")
                 cp_terraform("object_storage.tf")                
                 apigw_append = None
+            print(f"DEBUG XXXXXX language: {params['language']}")                
             cp_terraform_existing("apigw_ocid", "apigw.j2.tf", apigw_append)
 
         elif params.get('deploy_type') in [ 'public_compute', 'private_compute', 'instance_pool' ]:
