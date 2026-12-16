@@ -494,7 +494,7 @@ get_user_details() {
         else 
             OCI_CONFIG_FILE_PROFILE=$OCI_CLI_PROFILE
         fi    
-        sed -n -e "/\[$OCI_PRO\]/,$$p" $HOME/.oci/config > /tmp/ociconfig
+        sed -n -e "/\[$OCI_CONFIG_FILE_PROFILE\]/,$$p" $HOME/.oci/config > /tmp/ociconfig
         export TF_VAR_current_user_ocid="$(sed -n -E 's/^[[:space:]]*user[[:space:]]*=[[:space:]]*//p' /tmp/ociconfig | head -1)"
         export TF_VAR_fingerprint="$(sed -n -E 's/^[[:space:]]*fingerprint[[:space:]]*=[[:space:]]*//p' /tmp/ociconfig | head -1)"
         export TF_VAR_private_key_path="$(sed -n -E 's/^[[:space:]]*key_file[[:space:]]*=[[:space:]]*//p' /tmp/ociconfig | head -1)"

@@ -61,6 +61,10 @@ EOT
     printf '%s\n' 'MaxStartups 60:30:100' | sudo tee /etc/ssh/sshd_config.d/99-maxstartups.conf
     sudo sshd -t && sudo systemctl reload sshd
     sudo sshd -T | grep -i maxstartups
+
+    # Enable recurring OS package updates
+    sudo dnf install -y dnf-automatic || exit $?
+    sudo systemctl enable --now dnf-automatic-install.timer || exit $?
 fi
 
 if ! grep -q "# Build Bastion" $HOME/.bashrc; then

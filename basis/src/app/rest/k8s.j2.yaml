@@ -69,7 +69,7 @@ spec:
 {%- endif %}
 {%- if python_framework == "langchain" %}
         - name: MCP_SERVER_URL
-          value: "http://##TF_VAR_prefix##-mcp-server-service:2025/mcp"
+          value: "http://##TF_VAR_prefix##-mcp-server-service/mcp"
 {%- elif python_framework == "responses" %}
         - name: PROJECT_OCID
           valueFrom:

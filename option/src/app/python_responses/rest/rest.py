@@ -5,6 +5,7 @@ from typing import Any
 from fastapi import FastAPI, Request
 from openai import OpenAI
 from fastapi.responses import StreamingResponse
+from openapi_yaml import register_openapi_yaml
 
 # OCI Auth
 from oci_genai_auth import OciInstancePrincipalAuth, OciResourcePrincipalAuth
@@ -51,6 +52,7 @@ client = OpenAI(
 
 
 app = FastAPI()
+register_openapi_yaml(app)
 app.include_router(config_router)
 
 def log(*args, **kwargs):

@@ -14,9 +14,10 @@ locals {
   oke_shape = startswith(var.instance_shape, "VM.Standard.A") ? "VM.Standard.A1.Flex" : "VM.Standard3.Flex"
 }
 
-variable "node_pool_size" { 
-  default=null 
-  description = "OKE (Kubernetes) Node Pool Size"   
+variable "node_pool_size" {
+  type        = number
+  default     = null
+  description = "Initial OKE node pool size; defaults to node_pool_min_size. Autoscaler owns the size after creation."
 }
 
 # CIDR
@@ -58,29 +59,32 @@ locals {
   oke_latest_stable_version=local.oke_stable_versions[length(local.oke_stable_versions)-1]
   k8s_version = replace(local.oke_latest_stable_version, "v", "")
 
-  # Get the image id from data.oci_containerengine_cluster_option.starter_cluster_option.kubernetes_versions
-  # Ex: Oracle-Linux-8.10-2026.02.28-0-OKE-1.35.2-1392 -> ocid.....
+  # Match Oracle Linux 9 OKE images for the exact Kubernetes version.
+  oke_image_version_pattern = "-OKE-${replace(local.k8s_version, ".", "[.]")}-"
   oke_images_amd = [
     for s in data.oci_containerengine_node_pool_option.starter_node_pool_option.sources : s
       if !can(regex("aarch64|GPU", s.source_name))
-      && can(regex("OKE-${local.k8s_version}", s.source_name))
-      && can(regex("Linux-8", s.source_name))
+      && can(regex(local.oke_image_version_pattern, s.source_name))
+      && can(regex("^Oracle-Linux-9[.-]", s.source_name))
   ]
   oke_images_ampere = [
     for s in data.oci_containerengine_node_pool_option.starter_node_pool_option.sources : s
-      if can(regex("aarch64", s.source_name))
-      && can(regex("OKE-${local.k8s_version}", s.source_name))
-      && can(regex("Linux-8", s.source_name))
+      if can(regex("aarch64", s.source_name)) && !can(regex("GPU", s.source_name))
+      && can(regex(local.oke_image_version_pattern, s.source_name))
+      && can(regex("^Oracle-Linux-9[.-]", s.source_name))
   ]
-  oke_images = (var.instance_shape=="VM.Standard.A1.Flex")?local.oke_images_ampere:local.oke_images_amd
+  oke_images = local.oke_shape == "VM.Standard.A1.Flex" ? local.oke_images_ampere : local.oke_images_amd
 
-  oke_image_id = length(local.oke_images) > 0 ? element(
-    [
-      for s in sort(local.oke_images[*].source_name) :
-      one([for x in local.oke_images : x.image_id if x.source_name == s])
-    ],
-    length(local.oke_images) - 1
-  ) : data.oci_core_images.oraclelinux.images.0.id
+  # Pad the minor version so 9.10 sorts after 9.9, then sort by build name.
+  oke_images_by_release = sort([
+    for name in local.oke_images[*].source_name :
+    format("%08d:%s", try(tonumber(regex("^Oracle-Linux-9[.]([0-9]+)-", name)[0]), 0), name)
+  ])
+  oke_latest_image_name = try(split(":", element(local.oke_images_by_release, -1))[1], null)
+  oke_image_id = one([
+    for s in local.oke_images : s.image_id
+      if s.source_name == local.oke_latest_image_name
+  ])
 
   # all_images = "${data.oci_core_images.shape_specific_images.images}"
   # all_sources = "${data.oci_containerengine_node_pool_option.starter_node_pool_option.sources}"
@@ -480,23 +484,32 @@ resource "oci_containerengine_node_pool" "starter_node_pool" {
   node_shape         = local.oke_shape
   node_shape_config {
     memory_in_gbs = "32"
-    ocpus = "1"
+    ocpus = var.node_pool_ocpus
   }
 
   node_source_details {
     #Required
     image_id    = local.oke_image_id
     source_type = "IMAGE"
+    # boot_volume_size_in_gbs = 200
   }
 
-  # Disable IDMS V1
+  # Expand the image's root filesystem before OKE starts scheduling workloads.
+  # A larger boot volume alone leaves the image's original ~36 GB filesystem.
   node_metadata = {
-    "areLegacyImdsEndpointsDisabled" = "true"
+    user_data = base64encode(<<-EOT
+      #!/bin/bash
+      set -euo pipefail
+      curl --fail --retry 5 -H "Authorization: Bearer Oracle" -L0 http://169.254.169.254/opc/v2/instance/metadata/oke_init_script | base64 --decode >/var/run/oke-init.sh
+      /usr/libexec/oci-growfs -y
+      bash /var/run/oke-init.sh
+    EOT
+    )
   }
 
   node_config_details {
     freeform_tags = local.freeform_tags
-    
+
     #Required
     placement_configs {
       #Required
@@ -505,7 +518,7 @@ resource "oci_containerengine_node_pool" "starter_node_pool" {
       #optional
       fault_domains = ["FAULT-DOMAIN-1", "FAULT-DOMAIN-3"]
     }
-    size = var.node_pool_size==null ? 1 : var.node_pool_size 
+    size = coalesce(var.node_pool_size, var.node_pool_min_size)
 
     # node_pool_pod_network_option_details {
     #   cni_type = "OCI_VCN_IP_NATIVE"
@@ -513,9 +526,36 @@ resource "oci_containerengine_node_pool" "starter_node_pool" {
     # }
   }
 
-  node_eviction_node_pool_settings  {
-    eviction_grace_duration = "PT0S"
-    is_force_delete_after_grace_duration = "true"
+  # Opt in to replacing existing nodes when changing shape/image settings.
+  node_pool_cycling_details {
+    is_node_cycling_enabled = var.node_pool_cycling_enabled
+    maximum_surge          = "1"
+    maximum_unavailable    = "0"
+  }
+
+  node_eviction_node_pool_settings {
+    eviction_grace_duration             = "PT30M"
+    is_force_delete_after_grace_duration = false
+  }
+
+  lifecycle {
+    # The autoscaler, rather than subsequent Terraform applies, owns this value.
+    ignore_changes = [node_config_details[0].size]
+
+    precondition {
+      condition     = length(local.oke_images) > 0
+      error_message = "No Oracle Linux 9 OKE image is available for ${local.oke_latest_stable_version} and worker shape ${local.oke_shape}."
+    }
+
+    precondition {
+      condition = (
+        var.node_pool_max_size >= var.node_pool_min_size &&
+        coalesce(var.node_pool_size, var.node_pool_min_size) >= var.node_pool_min_size &&
+        coalesce(var.node_pool_size, var.node_pool_min_size) <= var.node_pool_max_size &&
+        floor(coalesce(var.node_pool_size, var.node_pool_min_size)) == coalesce(var.node_pool_size, var.node_pool_min_size)
+      )
+      error_message = "Initial node_pool_size must be an integer between node_pool_min_size and node_pool_max_size, and max must be at least min."
+    }
   }
 
   ssh_public_key      = local.ssh_public_key
@@ -578,7 +618,11 @@ resource "oci_identity_policy" "starter_oke_policy" {
         "allow any-user to manage waf-family in compartment id ${local.lz_app_cmp_ocid}",
         "allow any-user to read cluster-family in compartment id ${local.lz_app_cmp_ocid}",
         "allow any-user to use tag-namespaces in compartment id ${local.lz_app_cmp_ocid}",
-    ]
+        # "allow any-user to manage object-family in compartment id ${local.lz_serv_cmp_ocid}",
+        # "allow any-user to use generative-ai-family in compartment id ${local.lz_app_cmp_ocid}",
+        # "allow any-user to use ai-service-speech-family in compartment id ${local.lz_app_cmp_ocid}",
+        # "allow any-user to use ai-service-language-family in compartment id ${local.lz_app_cmp_ocid}"
+     ]
     freeform_tags = local.freeform_tags
 }
 
@@ -591,19 +635,18 @@ resource "oci_identity_policy" "starter_oke_bastion_policy" {
     statements = [
         # Test_suite and home_region!=deployed_region
         "allow any-user to manage repos in compartment id ${local.lz_serv_cmp_ocid} where request.principal.id='${data.oci_core_instance.starter_bastion.id}'",
-        # OCIR Auto-Refresh
-        "allow any-user to use clusters in compartment id ${local.lz_app_cmp_ocid} where all {request.principal.id = '${data.oci_core_instance.starter_bastion.id}', target.cluster.id = '${local.local_oke_ocid}'}"
+        # OCIR Auto-Refresh      
+        "allow any-user to use clusters in compartment id ${local.lz_app_cmp_ocid} where all {request.principal.id = '${oci_core_instance.starter_bastion.id}', target.cluster.id = '${local.local_oke_ocid}'}"
      ]
     freeform_tags = local.freeform_tags
 }
-
 
 #----------------------------------------------------------------------------
 # LOCALS
 
 locals {
   local_oke_ocid = local.create_oke ? oci_containerengine_cluster.starter_oke[0].id : var.oke_ocid
-  local_oke_lb_subnet_ocid = local.create_oke ? oci_core_subnet.starter_lb_subnet[0].id : ""
+  local_oke_lb_subnet_ocid = local.create_oke ? oci_core_subnet.starter_lb_subnet[0].id : null
 }
 
 output "oke_ocid" {

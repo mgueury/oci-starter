@@ -12,12 +12,14 @@ from aiocache import SimpleMemoryCache, cached
 from fastapi import Body, Depends, FastAPI, Header, HTTPException
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import Response, StreamingResponse
+from openapi_yaml import register_openapi_yaml
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
 from agent import agent, reload_agent_config
 from config import config, config_router, require_config, set_agent_reload_callback
 
 app = FastAPI(title="LangChain Agent")
+register_openapi_yaml(app)
 set_agent_reload_callback(reload_agent_config)
 app.include_router(config_router)
 

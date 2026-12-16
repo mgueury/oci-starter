@@ -11,7 +11,7 @@ normal_menu = [
     ("Build", [
         ("Build    - Build and deploy all", "./starter.sh build"), 
         ("Destroy  - Destroy all",          "./starter.sh destroy"),
-        ("Cleanup  - Delete destroy archives and Terraform cache", "./starter.sh cleanup"),
+        ("Cleanup  - Delete destroy archives and local caches", "./starter.sh cleanup"),
         ("Log      - Show last build log",  "cat target/build.log")
     ]),
     ("Other", [
@@ -25,7 +25,7 @@ advanced_menu = [
     ("Build", [
         ("Build      - Build and deploy all", "./starter.sh build"), 
         ("Destroy    - Destroy all",          "./starter.sh destroy"),
-        ("Cleanup    - Delete destroy archives and Terraform cache", "./starter.sh cleanup"),
+        ("Cleanup    - Delete destroy archives and local caches", "./starter.sh cleanup"),
         ("Log        - Show last build log",  "cat target/build.log")
     ]),
     ("Resource Manager", [

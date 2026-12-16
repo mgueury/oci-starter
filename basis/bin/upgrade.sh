@@ -23,11 +23,11 @@ fi
 if [ "$1" != "--auto-approve" ]; then
   echo "Warning: Use at your own risk."
   echo "Upgrade the bin directory (OCI-Starter) to the latest one."
-  read -p "Do you want to proceed? (yes/no) " yn
+  read -p "Do you want to proceed? (yes/no or y/n) " yn
 
   case $yn in 
-  	yes ) echo Upgrading;;
-	no ) echo Exiting...;
+	yes|y ) echo Upgrading;;
+	no|n ) echo Exiting...;
 		exit;;
 	* ) echo Invalid response;
 		exit 1;;
@@ -42,10 +42,10 @@ fi
 
 if [ -d $TARGET_DIR ]; then
   echo
-  read -p "Warning: Target dir detected. Are you sure that you want to continue (yes/no) " yn
+  read -p "Warning: Target dir detected. Are you sure that you want to continue (yes/no or y/n) " yn
   case $yn in 
-  	yes ) echo Upgrading;;
-	no ) echo Exiting...;
+	yes|y ) echo Upgrading;;
+	no|n ) echo Exiting...;
 		exit;;
 	* ) echo Invalid response;
 		exit 1;;
@@ -198,8 +198,11 @@ function upgrade_calls_to_env_sh()
 
 # Replace env.sh by starter.sh env  
 for APP_NAME in `app_name_list_build`; do
-  upgrade_calls_to_env_sh src/app/build_${APP_NAME}.sh
-  mv src/app/build_${APP_NAME}.sh src/app/$APP_NAME/build.sh
+  LEGACY_BUILD="src/app/build_${APP_NAME}.sh"
+  if [ -f "$LEGACY_BUILD" ]; then
+    upgrade_calls_to_env_sh "$LEGACY_BUILD"
+    mv "$LEGACY_BUILD" "src/app/$APP_NAME/build.sh"
+  fi
 done
 upgrade_calls_to_env_sh src/ui/build_ui.sh
 # upgrade_calls_to_env_sh src/after_done.sh
@@ -233,14 +236,20 @@ fi
 # New src/app structure
 if [ ! -d src/ui ]; then
 
-    if [ -d src/app ]; then
-      mkdir src/app/app
-      mv src/app/* src/app/app
-      cd src/app/app/
-      mv src/* .
-      rmdir src/
-      mv build_app.sh build.sh
-      cd -
+    # Older single-app projects keep a build script and a source directory at this level.
+    if [ -f src/app/build_app.sh ] && [ -d src/app/src ] && [ ! -d src/app/rest ]; then
+      (
+        shopt -s dotglob nullglob
+        app_entries=(src/app/*)
+        mkdir src/app/app || exit 1
+        mv "${app_entries[@]}" src/app/app/ || exit 1
+        cd src/app/app || exit 1
+        source_entries=(src/*)
+        if [ "${#source_entries[@]}" -gt 0 ]; then
+          mv "${source_entries[@]}" . || exit 1
+        fi
+        rmdir src && mv build_app.sh build.sh
+      ) || exit 1
     fi
 
     if [ -d src/ui ]; then
@@ -264,17 +273,17 @@ fi
 echo "Done. New version in directory upgrade"
 echo 
 
-read -p "Do you want to replace the current directory by the upgrade directory ? (yes/no) " yn
+read -p "Do you want to replace the current directory by the upgrade directory ? (yes/no or y/n) " yn
 echo 
 case $yn in 
-	yes ) cd ..
+	yes|y ) cd ..
           mkdir orig
           mv * orig
           mv orig/upgrade/* .
           echo "\norig" >> .gitignore
           echo "Next steps:"
           ;;
-    no ) echo "Next steps:"
+    no|n ) echo "Next steps:"
          echo "cd upgrade"
          ;;
 esac

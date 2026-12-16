@@ -6,4 +6,10 @@ echo "-- Cleanup OCIR ----------------------------------------------------------
 python3 cleanup_ocir.py
 
 echo "-- Docker System Prune ------------------------------------------------------"
-docker system prune --force
+docker system prune -a
+
+echo "-- Docker Image Prune -------------------------------------------------------"
+docker image prune -a
+
+echo "-- Docker Usage -------------------------------------------------------------"
+docker system df

@@ -104,7 +104,7 @@ if [ "$ARG1" == "help" ]; then
     echo "./starter.sh unlock                   - Remove a stale build lock"
     echo "--- DESTROY ----------------------------------------------------------------------------------"
     echo "./starter.sh destroy                  - Destroy all"
-    echo "./starter.sh cleanup                  - Delete destroy archives and Terraform cache"
+    echo "./starter.sh cleanup                  - Delete destroy archives and local caches"
     echo "--- SSH --------------------------------------------------------------------------------------"
     echo "target/ssh_key_starter                - SSH private key"
     echo "./starter.sh ssh compute              - SSH to compute (Deployment: Compute)"

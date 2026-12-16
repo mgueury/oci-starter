@@ -1,8 +1,17 @@
 #!/usr/bin/env bash
-SCRIPT_DIR=$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )
-cd $SCRIPT_DIR
+SCRIPT_DIR=$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" &> /dev/null && pwd -P )
+cd -- "$SCRIPT_DIR" || exit 1
 
 STARTER_DIR=".starter"
+export OCI_STARTER_APP_DIR="$SCRIPT_DIR"
+if [[ "$1" == cleanup ]]; then
+  if [[ -L "$STARTER_DIR" || ! -f "$STARTER_DIR/starter.sh" ]]; then
+    echo "ERROR: $STARTER_DIR must be a local Starter directory." >&2
+    exit 1
+  fi
+  exec "$STARTER_DIR/starter.sh" "$@"
+fi
+
 if [ -f $STARTER_DIR/starter.sh ]; then
   echo "-- Synchronizing the source files with directory $STARTER_DIR --"
   if [ -d app ]; then
