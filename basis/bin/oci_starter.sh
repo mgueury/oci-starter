@@ -6,31 +6,8 @@ if [ "$PROJECT_DIR" == "" ]; then
     exit 1
 fi
 
-# Keep OCI CLI and Terraform pointed at the same config file and profile.
-if [ -z "${OCI_CLI_CONFIG_FILE:-}" ] && [ -n "${OCI_CONFIG_FILE:-}" ]; then
-    export OCI_CLI_CONFIG_FILE="$OCI_CONFIG_FILE"
-fi
-if [ -z "${OCI_CONFIG_FILE:-}" ] && [ -n "${OCI_CLI_CONFIG_FILE:-}" ]; then
-    export OCI_CONFIG_FILE="$OCI_CLI_CONFIG_FILE"
-fi
-if [ -z "${OCI_CLI_PROFILE:-}" ] && [ -n "${OCI_CONFIG_PROFILE:-}" ]; then
-    export OCI_CLI_PROFILE="$OCI_CONFIG_PROFILE"
-fi
-if [ -z "${OCI_CONFIG_PROFILE:-}" ] && [ -n "${OCI_CLI_PROFILE:-}" ]; then
-    export OCI_CONFIG_PROFILE="$OCI_CLI_PROFILE"
-fi
-
-if [ -z "${TF_VAR_config_file_profile:-}" ]; then
-    if [ -n "${OCI_CONFIG_PROFILE:-}" ]; then
-        export TF_VAR_config_file_profile="$OCI_CONFIG_PROFILE"
-    elif [ -n "${OCI_CLI_PROFILE:-}" ]; then
-        export TF_VAR_config_file_profile="$OCI_CLI_PROFILE"
-    elif [ -n "${OCI_CONFIG_FILE_PROFILE:-}" ]; then
-        export TF_VAR_config_file_profile="$OCI_CONFIG_FILE_PROFILE"
-    fi
-fi
-
-if [[ "${OCI_CLI_PROFILE:-}" != "" ]]; then
+# Use the selected OCI CLI profile for Terraform too.
+if [ -n "${OCI_CLI_PROFILE:-}" ]; then
     export OCI_CONFIG_FILE_PROFILE="$OCI_CLI_PROFILE"
 fi
 
