@@ -20,13 +20,13 @@ locals {
 }
 
 # .oci/config profile name 
-variable config_file_profile {
-    default = "DEFAULT"
-}
+# variable config_file_profile {
+#     default = "DEFAULT"
+# }
 
 # Provider Home Region
 provider "oci" {
     alias  = "home"
     region = local.home_region
-    config_file_profile = var.config_file_profile
+    # config_file_profile = var.config_file_profile
 }
