@@ -487,19 +487,25 @@ get_user_details() {
             echo "Called From Resource Manager"
             export CALLED_BY_TERRAFORM="TRUE"
         fi
-    elif [ -f $HOME/.oci/config ]; then
-        ## Get the [DEFAULT] config
-        if [[ "$OCI_CLI_PROFILE" == "" ]]; then
-            OCI_CONFIG_FILE_PROFILE=DEFAULT
-        else 
-            OCI_CONFIG_FILE_PROFILE=$OCI_CLI_PROFILE
-        fi    
-        sed -n -e "/\[$OCI_CONFIG_FILE_PROFILE\]/,$$p" $HOME/.oci/config > /tmp/ociconfig
-        export TF_VAR_current_user_ocid="$(sed -n -E 's/^[[:space:]]*user[[:space:]]*=[[:space:]]*//p' /tmp/ociconfig | head -1)"
-        export TF_VAR_fingerprint="$(sed -n -E 's/^[[:space:]]*fingerprint[[:space:]]*=[[:space:]]*//p' /tmp/ociconfig | head -1)"
-        export TF_VAR_private_key_path="$(sed -n -E 's/^[[:space:]]*key_file[[:space:]]*=[[:space:]]*//p' /tmp/ociconfig | head -1)"
-        export TF_VAR_region="$(sed -n -E 's/^[[:space:]]*region[[:space:]]*=[[:space:]]*//p' /tmp/ociconfig | head -1)"
-        export TF_VAR_tenancy_ocid="$(sed -n -E 's/^[[:space:]]*tenancy[[:space:]]*=[[:space:]]*//p' /tmp/ociconfig | head -1)"
+    elif [ -r "${OCI_CONFIG_FILE:-${OCI_CLI_CONFIG_FILE:-$HOME/.oci/config}}" ]; then
+        local oci_config_file="${OCI_CONFIG_FILE:-${OCI_CLI_CONFIG_FILE:-$HOME/.oci/config}}"
+        local oci_config_profile="${TF_VAR_config_file_profile:-${OCI_CONFIG_PROFILE:-${OCI_CLI_PROFILE:-${OCI_CONFIG_FILE_PROFILE:-DEFAULT}}}}"
+        local profile_config
+        profile_config="$(OCI_STARTER_PROFILE="$oci_config_profile" awk '
+            /^[[:space:]]*\[[^]]+\]/ {
+                if (selected) exit
+                sub(/^[[:space:]]*\[/, "")
+                sub(/\].*$/, "")
+                selected = ($0 == ENVIRON["OCI_STARTER_PROFILE"])
+                next
+            }
+            selected { print }
+        ' "$oci_config_file")" || return 1
+        export TF_VAR_current_user_ocid="$(sed -n -E 's/^[[:space:]]*user[[:space:]]*=[[:space:]]*//p' <<< "$profile_config" | head -1)"
+        export TF_VAR_fingerprint="$(sed -n -E 's/^[[:space:]]*fingerprint[[:space:]]*=[[:space:]]*//p' <<< "$profile_config" | head -1)"
+        export TF_VAR_private_key_path="$(sed -n -E 's/^[[:space:]]*key_file[[:space:]]*=[[:space:]]*//p' <<< "$profile_config" | head -1)"
+        export TF_VAR_region="$(sed -n -E 's/^[[:space:]]*region[[:space:]]*=[[:space:]]*//p' <<< "$profile_config" | head -1)"
+        export TF_VAR_tenancy_ocid="$(sed -n -E 's/^[[:space:]]*tenancy[[:space:]]*=[[:space:]]*//p' <<< "$profile_config" | head -1)"
         # Good way to get the home_region is to get it via oci iam tenancy get --tenancy-id xxx -> home_region PREFIX (ex:FRA)
         # That needs then to be converted from prefix to name via the region list (->eu-frankfurt-1). See provider.tf.
         # export TF_VAR_home_region=$TF_VAR_region
