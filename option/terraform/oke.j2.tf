@@ -14,15 +14,6 @@ locals {
   oke_shape = startswith(var.instance_shape, "VM.Standard.A") ? "VM.Standard.A1.Flex" : "VM.Standard3.Flex"
 }
 
-variable node_pool_min_size {
-  type        = number
-  default     = 1
-}
-variable node_pool_max_size {
-  type        = number
-  default     = 3
-}
-
 variable "node_pool_size" {
   type        = number
   default     = null
@@ -663,4 +654,119 @@ output "oke_ocid" {
 }
 
 
+#----------------------------------------------------------------------------
+# AUTOSCALER
 
+variable "node_pool_cycling_enabled" {
+  type        = bool
+  default     = false
+  nullable    = false
+  description = "Temporarily enable to replace existing workers after pool shape/image changes; leave false for future-node-only updates."
+}
+
+variable "node_pool_min_size" {
+  type        = number
+  default     = 2
+  nullable    = false
+  description = "Minimum worker nodes maintained by the OKE Cluster Autoscaler."
+
+  validation {
+    condition     = var.node_pool_min_size >= 2 && floor(var.node_pool_min_size) == var.node_pool_min_size
+    error_message = "node_pool_min_size must be an integer of at least 2."
+  }
+}
+
+variable "node_pool_max_size" {
+  type        = number
+  default     = 5
+  nullable    = false
+  description = "Maximum worker nodes allowed by the OKE Cluster Autoscaler."
+
+  validation {
+    condition     = var.node_pool_max_size >= 2 && floor(var.node_pool_max_size) == var.node_pool_max_size
+    error_message = "node_pool_max_size must be an integer of at least 2."
+  }
+}
+
+variable "node_pool_ocpus" {
+  type        = number
+  default     = 2
+  nullable    = false
+  description = "OCPUs per worker node (2 OCPUs = 4 vCPUs on VM.Standard3.Flex); memory remains 32 GB."
+
+  validation {
+    condition     = var.node_pool_ocpus >= 1 && var.node_pool_ocpus <= 32 && floor(var.node_pool_ocpus) == var.node_pool_ocpus
+    error_message = "node_pool_ocpus must be an integer from 1 to 32."
+  }
+}
+
+locals {
+  autoscaler_principal = local.create_oke ? "where all {request.principal.type = 'workload', request.principal.namespace = 'kube-system', request.principal.service_account = 'cluster-autoscaler', request.principal.cluster_id = '${oci_containerengine_cluster.starter_oke[0].id}'}" : null
+}
+
+# Keep this separate from starter_oke_policy: that policy precedes cluster creation.
+resource "oci_identity_policy" "oke_autoscaler" {
+  count          = local.create_oke ? 1 : 0
+  provider       = oci.home
+  compartment_id = local.lz_app_cmp_ocid
+  name           = "${var.prefix}-oke-autoscaler-${random_string.id.result}"
+  description    = "Allow this cluster's autoscaler workload to manage worker nodes"
+  statements = [for permission in [
+    "manage cluster-node-pools",
+    "manage instance-family",
+    "use subnets",
+    "use vnics",
+    "inspect compartments",
+    "read virtual-network-family",
+  ] : "Allow any-user to ${permission} in compartment id ${local.lz_app_cmp_ocid} ${local.autoscaler_principal}"]
+  freeform_tags = local.freeform_tags
+}
+
+# Landing zones can place the node network in a different compartment.
+resource "oci_identity_policy" "oke_autoscaler_network" {
+  count          = local.create_oke && local.lz_network_cmp_ocid != local.lz_app_cmp_ocid ? 1 : 0
+  provider       = oci.home
+  compartment_id = local.lz_network_cmp_ocid
+  name           = "${var.prefix}-oke-autoscaler-network-${random_string.id.result}"
+  description    = "Allow this cluster's autoscaler workload to attach worker networking"
+  statements = [for permission in [
+    "use subnets",
+    "use vnics",
+    "read virtual-network-family",
+    "inspect compartments",
+  ] : "Allow any-user to ${permission} in compartment id ${local.lz_network_cmp_ocid} ${local.autoscaler_principal}"]
+  freeform_tags = local.freeform_tags
+}
+
+resource "oci_containerengine_addon" "starter_oke_addon_autoscaler" {
+  count                            = local.create_oke ? 1 : 0
+  addon_name                       = "ClusterAutoscaler"
+  cluster_id                       = oci_containerengine_cluster.starter_oke[0].id
+  remove_addon_resources_on_delete = true
+
+  configurations {
+    key   = "nodes"
+    value = "${var.node_pool_min_size}:${var.node_pool_max_size}:${oci_containerengine_node_pool.starter_node_pool[0].id}"
+  }
+  configurations {
+    key   = "authType"
+    value = "workload"
+  }
+  configurations {
+    key   = "numOfReplicas"
+    value = "2"
+  }
+  configurations {
+    key   = "enforceNodeGroupMinSize"
+    value = "true"
+  }
+  configurations {
+    key   = "maxNodeProvisionTime"
+    value = "25m"
+  }
+
+  depends_on = [
+    oci_identity_policy.oke_autoscaler,
+    oci_identity_policy.oke_autoscaler_network,
+  ]
+}
