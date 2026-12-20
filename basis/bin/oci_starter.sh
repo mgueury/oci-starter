@@ -7,7 +7,8 @@ if [ "$PROJECT_DIR" == "" ]; then
 fi
 
 # Use the selected OCI CLI profile for Terraform too.
-if [ -n "${OCI_CLI_PROFILE:-}" ]; then
+# In Cloud Shell, setting OCI_CONFIG_FILE_PROFILE causes terraform to fail.
+if [ "${OCI_CLI_PROFILE:-}" != "" ] && [ "$OCI_CLI_CLOUD_SHELL" != "True" ]; then
     export OCI_CONFIG_FILE_PROFILE="$OCI_CLI_PROFILE"
 fi
 
