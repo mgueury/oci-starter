@@ -14,6 +14,15 @@ locals {
   oke_shape = startswith(var.instance_shape, "VM.Standard.A") ? "VM.Standard.A1.Flex" : "VM.Standard3.Flex"
 }
 
+variable node_pool_min_size {
+  type        = number
+  default     = 1
+}
+variable node_pool_max_size {
+  type        = number
+  default     = 3
+}
+
 variable "node_pool_size" {
   type        = number
   default     = null
