@@ -576,7 +576,7 @@ get_ui_url() {
 detect_livelabs() {
   if grep -q 'compartment_ocid="__TO_FILL__"' $PROJECT_DIR/terraform.tfvars; then
     # vnc_ocid still undefined ? 
-    if [ "$TF_VAR_vcn_ocid" != "__TO_FILL__" ]; then
+    if [ "$TF_VAR_vcn_ocid" != "__TO_FILL__" ] && [ "$TF_VAR_vcn_ocid" != "" ]; then
       # Variables already set
       return
     fi

@@ -23,4 +23,4 @@ spec:
           replacePrefixMatch: /
     backendRefs:
     - name: ##TF_VAR_prefix##-mcp-server-service
-      port: 2025
+      port: 80

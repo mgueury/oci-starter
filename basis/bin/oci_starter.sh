@@ -92,6 +92,12 @@ git_commit_before_build() {
 
     echo "Committing project changes before deployment."
     git -C "$PROJECT_DIR" add -A -- . || return 1
+    if [ -z "$(git -C "$PROJECT_DIR" config --get user.name)" ]; then
+        git -C "$PROJECT_DIR" config --local user.name "OCI Starter Bot" || return 1
+    fi
+    if [ -z "$(git -C "$PROJECT_DIR" config --get user.email)" ]; then
+        git -C "$PROJECT_DIR" config --local user.email "oci-starter@example.invalid" || return 1
+    fi    
     if ! git -C "$PROJECT_DIR" commit --only -m "OCI Starter checkpoint before deployment" -- .; then
         echo "ERROR: Git checkpoint failed; deployment stopped." >&2
         return 1
