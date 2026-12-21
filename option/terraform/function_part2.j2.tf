@@ -26,7 +26,7 @@ resource "oci_objectstorage_bucket" "starter_fn_archives" {
   compartment_id = local.lz_serv_cmp_ocid
   namespace      = var.namespace
   name           = "${var.prefix}-function-archives"
-  access_type    = "NoPublicAccess"
+  # access_type    = "NoPublicAccess"
   freeform_tags  = local.freeform_tags
 }
 
