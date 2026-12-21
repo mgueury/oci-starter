@@ -14,7 +14,7 @@ resource "oci_database_autonomous_database" "starter_atp" {
   #Required
   admin_password             = var.db_password
   compartment_id             = local.lz_db_cmp_ocid
-  db_version                 = "23ai"  
+  db_version                 = "26ai"  
   compute_model              = "ECPU"  
   compute_count              = "2"
   data_storage_size_in_gb    = "128" 

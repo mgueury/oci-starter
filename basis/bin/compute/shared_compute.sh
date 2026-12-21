@@ -1058,7 +1058,7 @@ export -f has_to_fill_variables
 # -- db_schema_get --------------------------------------------------
 db_schema_get() {
     export DB_SCHEMA="$DB_USER"
-    if [ $TF_VAR_deploy_type == "kubernetes" ]; then 
+    if [ "$TF_VAR_deploy_type" == "kubernetes" ]; then 
         if [ "$TF_VAR_db_type" == "autonomous" ]; then
             export DB_SCHEMA="${TF_VAR_prefix//-/_}"
         fi
@@ -1113,7 +1113,9 @@ export -f ocir_refresh_run
 ocir_refresh_install() (
     set -e
     local stage="$1" key="$2" runtime="/opt/oci-starter/ocir-refresh/$2"
-    command -v oci >/dev/null || sudo dnf install -y python3-oci-cli
+    install_docker_tools
+    command -v oci >/dev/null || curl -sL https://raw.githubusercontent.com/oracle/oci-cli/master/scripts/install/install.sh -o install.sh  ||
+bash install.sh --accept-all-defaults --no-tty
     command -v flock >/dev/null
     command -v crontab >/dev/null
     sudo install -d -m 755 "$runtime"
