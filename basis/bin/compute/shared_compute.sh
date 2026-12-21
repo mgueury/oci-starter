@@ -608,8 +608,12 @@ install_docker_tools() {
     
     # oci cli
     sudo dnf install -y git python-oci-cli
-    oci setup repair-file-permissions --file $HOME/.oci/config
-    oci setup repair-file-permissions --file $HOME/.oci/oci_api_key.pem    
+    if [ -f $HOME/.oci/config ]; then
+        oci setup repair-file-permissions --file $HOME/.oci/config
+    if 
+    if [ -f $HOME/.oci/oci_api_key.pem ]; then
+        oci setup repair-file-permissions --file $HOME/.oci/oci_api_key.pem    
+    if 
     echo "export OCI_CLI_AUTH=instance_principal" >> ~/.bashrc  
 
     # kubectl
