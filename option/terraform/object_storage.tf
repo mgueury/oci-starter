@@ -14,6 +14,17 @@ resource "oci_objectstorage_bucket" "starter_bucket" {
   freeform_tags = local.freeform_tags
 }
 
-locals {
-  bucket_url = "https://objectstorage.${var.region}.oraclecloud.com/n/${var.namespace}/b/${var.prefix}-public-bucket/o"
+resource "oci_objectstorage_preauthrequest" "starter_bucket_preauth" {
+  namespace             = oci_objectstorage_bucket.starter_bucket.namespace
+  bucket                = oci_objectstorage_bucket.starter_bucket.name
+  name                  = "${var.prefix}-preauth-ui-read"
+  access_type           = "AnyObjectRead"
+  bucket_listing_action = "Deny"
+  # Fixed expiry avoids replacing the PAR on every Terraform apply.
+  time_expires = "2049-12-31T00:00:00Z"
 }
+
+locals {
+  bucket_url = sensitive("https://objectstorage.${var.region}.oraclecloud.com${trimsuffix(oci_objectstorage_preauthrequest.starter_bucket_preauth.access_uri, "/")}")
+}
+
