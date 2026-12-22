@@ -603,31 +603,34 @@ install_docker_tools() {
     # sudo dnf install -y docker
     # sudo touch /etc/containers/nodocker
     
-    # Install Docker CE and not podman since podman compose is very unstable
-    install_docker_ce
-    
-    # oci cli
-    sudo dnf install -y git python-oci-cli
-    if [ -f $HOME/.oci/config ]; then
-        oci setup repair-file-permissions --file $HOME/.oci/config
-    fi 
-    if [ -f $HOME/.oci/oci_api_key.pem ]; then
-        oci setup repair-file-permissions --file $HOME/.oci/oci_api_key.pem    
-    fi 
-    echo "export OCI_CLI_AUTH=instance_principal" >> ~/.bashrc  
+    # Kubectl is the last installed tool. If it is already installed. This means the rest is installed too.
+    if [ ! -f $HOME/bin/kubectl ]; then
+        # Install Docker CE and not podman since podman compose is very unstable
+        install_docker_ce
+        
+        # oci cli
+        sudo dnf install -y git python-oci-cli
+        if [ -f $HOME/.oci/config ]; then
+            oci setup repair-file-permissions --file $HOME/.oci/config
+        fi 
+        if [ -f $HOME/.oci/oci_api_key.pem ]; then
+            oci setup repair-file-permissions --file $HOME/.oci/oci_api_key.pem    
+        fi 
+        echo "export OCI_CLI_AUTH=instance_principal" >> ~/.bashrc  
 
-    # kubectl
-    mkdir -p $HOME/bin
-    cd $HOME/bin
-    if [ `arch` == "x86_64" ]; then
-        ARCH_PREFIX=amd64
-    else
-        ARCH_PREFIX=arm64
+        # kubectl
+        mkdir -p $HOME/bin
+        cd $HOME/bin
+        if [ `arch` == "x86_64" ]; then
+            ARCH_PREFIX=amd64
+        else
+            ARCH_PREFIX=arm64
+        fi
+        curl -LO https://dl.k8s.io/release/$(curl -L -s https://dl.k8s.io/release/stable.txt)/bin/linux/${ARCH_PREFIX}/kubectl
+        chmod +x kubectl
+        echo "source <(kubectl completion bash)" >> ~/.bashrc
+        cd -
     fi
-    curl -LO https://dl.k8s.io/release/$(curl -L -s https://dl.k8s.io/release/stable.txt)/bin/linux/${ARCH_PREFIX}/kubectl
-    chmod +x kubectl
-    echo "source <(kubectl completion bash)" >> ~/.bashrc
-    cd -
 }
 export -f install_docker_tools
 
