@@ -7,8 +7,8 @@ fi
 # TARGET_DIR
 export TARGET_DIR="$PROJECT_DIR/target"
 export STATE_FILE=$TARGET_DIR/terraform.tfstate
-if [ ! -d $TARGET_DIR ]; then
-    mkdir $TARGET_DIR
+if [ ! -d "$TARGET_DIR" ]; then
+    mkdir "$TARGET_DIR"
 fi
 if [[ "$PROJECT_DIR" == */terraform_common ]]; then
     TERRAFORM_COMMON_DIR="$PROJECT_DIR"
@@ -50,7 +50,7 @@ TERRAFORM_COMMON_TARGET="${TERRAFORM_COMMON_DIR:-}/target"
 TERRAFORM_COMMON_ENV="${TERRAFORM_COMMON_DIR:-}/../terraform_common_env.sh"
 
 # Detect if the script is started From Resource Manager 
-if [ -f $PROJECT_DIR/terraform.tfstate ]; then
+if [ -f "$PROJECT_DIR/terraform.tfstate" ]; then
     # If yes, link terraform.tfstate to target/terraform.tfstate 
     ln -sf $PROJECT_DIR/terraform.tfstate $STATE_FILE
 fi
@@ -70,7 +70,7 @@ fi
 # -- process_terraform_tfvars ------------------------------------------------
 # Function to parse a .tfvars file and export TF_VAR_variables
 process_terraform_tfvars() {
-    # 2 modes 
+    # 2 modes
     # - normal     terraform.tfvars -> export
     # - create_sh  terraform.tfvars -> tf_vars.sh
     if [ "$1" == "create_sh" ]; then
@@ -87,11 +87,11 @@ process_terraform_tfvars() {
         chmod +x $TARGET_DIR/tf_vars.sh
     fi
     # Read the file line by line, ignoring comments and empty lines
-    while read -r line; do
+    while read -r line || [ -n "$line" ]; do
         if [[ "$line" =~ ^\s*# ]]; then
             :
         elif [[ "$line" =~ ^\s*$ ]]; then
-            :      
+            :
         else
             key="${line%%=*}"
             value="${line#*=}"
@@ -109,15 +109,15 @@ process_terraform_tfvars() {
                     elif [ "$key_name" = "TF_VAR_ssh_private_key" ]; then
                         : # Keep private key contents out of the generated environment cache.
                     elif [ "$key_name" != "TF_VAR_public_ip_filters" ]; then
-                        sed "s/export ${key_name}=.*/# ${key_name} overwritten/" $TARGET_DIR/tf_vars.sh > $TARGET_DIR/tf_vars.tmp 
-                        mv $TARGET_DIR/tf_vars.tmp $TARGET_DIR/tf_vars.sh                    
+                        sed "s/export ${key_name}=.*/# ${key_name} overwritten/" $TARGET_DIR/tf_vars.sh > $TARGET_DIR/tf_vars.tmp
+                        mv $TARGET_DIR/tf_vars.tmp $TARGET_DIR/tf_vars.sh
                         # Preserve JSON lists, quotes and spaces as literal shell values.
                         printf 'export %s=%q\n' "${key_name}" "${!key_name}" >> "$TARGET_DIR/tf_vars.sh"
                     else
                         printf '# public_ip_filters skipped\n' >> $TARGET_DIR/tf_vars.sh
                     fi
                 elif [ "$key_name" != "TF_VAR_ssh_private_key" ] || [ "$OCI_STARTER_TERRAFORM" = true ]; then
-                    # Export 
+                    # Export
                     export "${key_name}"="${value}"
                 fi
             fi
@@ -137,41 +137,40 @@ auto_echo "-----     ---------                             -------------"
 if [ "$OCI_STARTER_SHARED_RUNTIME" = true ]; then
     . "$TERRAFORM_COMMON_TARGET/tf_env.sh" || return 1
     auto_echo "1         \$TERRAFORM_COMMON_TARGET/tf_env.sh    Terraform apply ($TERRAFORM_COMMON_DIR)"
-elif [ -f $TARGET_DIR/tf_env.sh ]; then
-    . $TARGET_DIR/tf_env.sh
+elif [ -f "$TARGET_DIR/tf_env.sh" ]; then
+    . "$TARGET_DIR/tf_env.sh"
     auto_echo "1         \$PROJECT_DIR/target/tf_env.sh         Terraform apply"
 elif [ -f "$TERRAFORM_COMMON_TARGET/tf_env.sh" ]; then
     . "$TERRAFORM_COMMON_TARGET/tf_env.sh"
     auto_echo "1         \$TERRAFORM_COMMON_TARGET/tf_env.sh    Terraform apply ($TERRAFORM_COMMON_DIR)"
 else
     auto_echo "1 SKIP    \$PROJECT_DIR/target/tf_env.sh         Terraform apply"
-fi 
+fi
 # Default to the project directory name with hyphens in place of underscores.
 project_name="${PROJECT_DIR##*/}"
 export TF_VAR_prefix="${project_name//_/-}"
 
 # 2. terraform.tfvars
-auto_echo "2         terraform.tfvars                      Project"  
-if [ -f "$PROJECT_DIR/terraform.tfvars" ] ||
-   { [ "$OCI_STARTER_SSH_ONLY" != true ] && [ "$PROJECT_DIR" != /u01/apps/terraform_common ]; }; then
-    process_terraform_tfvars read
+auto_echo "2         terraform.tfvars                      Project"
+if [ -f "$PROJECT_DIR/terraform.tfvars" ]; then
+    process_terraform_tfvars read || return 1
 fi
 # 3. $HOME/.oci_starter_profile
-if [ -f $HOME/.oci_starter_profile ]; then
-    . $HOME/.oci_starter_profile
+if [ -f "$HOME/.oci_starter_profile" ]; then
+    . "$HOME/.oci_starter_profile"
     auto_echo "3         \$HOME/.oci_starter_profile            User Home"
 else
     auto_echo "3 SKIP    \$HOME/.oci_starter_profile            User Home"
-fi 
+fi
 # 4. for groups, also in terraform_common_env.sh
 if [ "$OCI_STARTER_SHARED_RUNTIME" = true ] ||
    { [[ "$PROJECT_DIR" == */terraform_common ]] && [ "$OCI_STARTER_SSH_ONLY" != true ]; }; then
-    auto_echo "4 SKIP    terraform_common_env.sh               Group of Projects" 
+    auto_echo "4 SKIP    terraform_common_env.sh               Group of Projects"
 elif [ -f "$TERRAFORM_COMMON_ENV" ]; then
     . "$TERRAFORM_COMMON_ENV"
     auto_echo "4         terraform_common_env.sh               Group of Projects"
 else
-    auto_echo "4 SKIP    terraform_common_env.sh               Group of Projects" 
+    auto_echo "4 SKIP    terraform_common_env.sh               Group of Projects"
 fi
 
 if [ "$OCI_STARTER_SHARED_RUNTIME" = true ]; then
@@ -397,7 +396,7 @@ fi
 # fi 
 
 # CONFIG.SH
-. $BIN_DIR/config.sh
+. "$BIN_DIR/config.sh" || return 1
 
 #-- PRE terraform ----------------------------------------------------------
 # Combination of tvars variables and fixed variables

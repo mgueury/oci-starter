@@ -72,6 +72,8 @@ Do not run Terraform apply, Resource Manager apply, or any OCI provisioning comm
 
 When running any `./starter.sh ...` command, follow its execution until it reaches a terminal outcome: success or error. Do not stop monitoring merely because the command is quiet, appears stalled, or runs for a long time. Continue waiting and reporting meaningful output as it becomes available; only report completion after the process exits.
 
+If `./starter.sh build --auto-approve` stops with a JSON configuration report, ask its `questions` in chat. Resolve the answers through the project's Terraform inputs or the local profile before retrying. Keep passwords and tokens out of chat and source control.
+
 Treat a request to run `./starter.sh build` or `./starter.sh destroy` as a request for a privileged cloud operation, not as implicit permission to execute it. Before either command:
 
 1. Inspect the generated `README.md`, `terraform.tfvars`, and relevant Terraform configuration to identify the configured resource types and scope. Do not expose credentials or secret values.

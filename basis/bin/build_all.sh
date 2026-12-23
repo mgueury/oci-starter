@@ -20,7 +20,7 @@ before_terraform() {
         . $BIN_DIR/sshkey_generate.sh
     fi
     
-    . starter.sh env -silent
+    . starter.sh env -silent || return $?
     if [ "$TF_VAR_tls" != "" ]; then
         title "Certificate"
         certificate_dir_before_terraform
@@ -37,10 +37,8 @@ terraform() {
 . starter.sh env -no-auto -silent
 title "OCI Starter - Build"
 
-if [ "$1" == "--before_terraform" ]; then
-    before_terraform
-else
-    before_terraform
+before_terraform || exit $?
+if [ "$1" != "--before_terraform" ]; then
     terraform $1
     title "Done"
     if [ -f $TARGET_DIR/done.txt ]; then

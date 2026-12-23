@@ -572,96 +572,109 @@ get_ui_url() {
     fi
 }
 
+# -- replace_or_insert_in_terraform_tfvars -----------------------------------
+# The second argument is a single-line Terraform value, including any quotes.
+replace_or_insert_in_terraform_tfvars() {
+  local key="$1" tfvars="$PROJECT_DIR/terraform.tfvars" tmp
+  [[ "$key" =~ ^[a-zA-Z_][a-zA-Z0-9_-]*$ ]] || return 1
+  tmp=$(mktemp "$tfvars.XXXXXX") || return 1
+  if ! cp -p "$tfvars" "$tmp" ||
+    ! TFVARS_ASSIGNMENT="$key=$2" awk -v key="$key" '
+      $0 ~ "^[[:space:]]*" key "[[:space:]]*=" {
+        if (!found) print ENVIRON["TFVARS_ASSIGNMENT"]
+        found = 1
+        next
+      }
+      { print }
+      END { if (!found) print ENVIRON["TFVARS_ASSIGNMENT"] }
+    ' "$tfvars" > "$tmp" ||
+    ! mv -f "$tmp" "$tfvars"; then
+    rm -f "$tmp"
+    return 1
+  fi
+}
+
 # -- detect_livelabs ---------------------------------------------------------
 detect_livelabs() {
-  if grep -q 'compartment_ocid="__TO_FILL__"' $PROJECT_DIR/terraform.tfvars; then
-    # vnc_ocid still undefined ? 
-    if [ "$TF_VAR_vcn_ocid" != "__TO_FILL__" ] && [ "$TF_VAR_vcn_ocid" != "" ]; then
-      # Variables already set
-      return
-    fi
-    # In cloud shell ? 
-    if [[ "$OCI_CLI_CLOUD_SHELL" == "" ]]; then
-      return
-    fi
-    # Whoami user format ? 
-    W=$(whoami)
-    W=${W^^}
-    if [[ $W =~ ^LL.*_U.* ]]; then
-      echo "LiveLabs - Green Button - whoami format detected"
-    else
-      return
-    fi
-    export LIVELABS="true"
-  fi  
+  local username
+  [ "${OCI_CLI_CLOUD_SHELL:-}" = "True" ] || return 1
+  username=$(whoami) || return 1
+  [[ ${username^^} =~ ^LL.*_U.* ]] || return 1
+  export LIVELABS=true
+}
+
+# -- set_lab_tfvar -----------------------------------------------------------
+set_lab_tfvar() {
+  local key="$1" value="$2"
+  replace_or_insert_in_terraform_tfvars "$key" "\"$value\"" || return 1
+  export "TF_VAR_$key=$value"
 }
 
 # -- livelabs_green_button ---------------------------------------------------
 livelabs_green_button() {
-  # Lot of tests to be sure we are in an Green Button LiveLabs
-  # compartment_ocid still undefined ? 
-  detect_livelabs
+  [ -f "$PROJECT_DIR/terraform.tfvars" ] || return 0
+  detect_livelabs || return 0
+
   if [ "$LIVELABS" == "true" ]; then
+
     get_user_details
-    # OCI User name format ? 
-    if [[ $TF_VAR_username =~ ^LL.*-USER$ ]]; then
-      echo "LiveLabs - Green Button - OCI User detected"
-    else
-      return
+    [[ ${TF_VAR_username:-} =~ ^LL.*-USER$ ]] || return 0
+    echo "LiveLabs - Green Button - OCI User detected"
+
+    # Resolve the full network before writing settings so a failed lookup can be retried.
+    if [[ -z "$compartment_ocid" || "$compartment_ocid" == __TO_FILL__ ]]; then
+      compartment_ocid=$(
+        set -o pipefail
+        oci iam compartment list --compartment-id-in-subtree true --all |
+          jq -er --arg user "${TF_VAR_username%-USER}" '
+            [.data[] | select(.name | contains($user)) | .id] | select(length == 1) | .[0]'
+      ) || { echo "LiveLabs could not identify a unique compartment." >&2; return 1; }
+    fi
+    if [[ -z "$vcn_ocid" || "$vcn_ocid" == __TO_FILL__ ]]; then
+      vcn_ocid=$(
+        set -o pipefail
+        oci network vcn list --compartment-id "$compartment_ocid" --all |
+          jq -er '[.data[].id] | select(length == 1) | .[0]'
+      ) || { echo "LiveLabs could not identify a unique VCN in the compartment." >&2; return 1; }
+    fi
+    if [ "${#missing_subnets[@]}" -gt 0 ]; then
+      subnet_ocid=$(
+        set -o pipefail
+        oci network subnet list --compartment-id "$compartment_ocid" --vcn-id "$vcn_ocid" --all |
+          jq -er '[.data[].id] | select(length == 1) | .[0]'
+      ) || { echo "LiveLabs could not identify a unique subnet in the VCN." >&2; return 1; }
     fi
 
-    export USER_BASE=`echo "${TF_VAR_username/-USER/}"` 
-    echo USER_BASE=$USER_BASE
+    if [[ -z "${TF_VAR_compartment_ocid:-}" || "$TF_VAR_compartment_ocid" == __TO_FILL__ ]]; then
+      set_lab_tfvar compartment_ocid "$compartment_ocid" || return 1
+    fi
+    if [[ -z "${TF_VAR_vcn_ocid:-}" || "$TF_VAR_vcn_ocid" == __TO_FILL__ ]]; then
+      set_lab_tfvar vcn_ocid "$vcn_ocid" || return 1
+    fi
+    for key in "${missing_subnets[@]}"; do
+      set_lab_tfvar "$key" "$subnet_ocid" || return 1
+    done
 
-    export TF_VAR_compartment_ocid=`oci iam compartment list --compartment-id-in-subtree true --all | jq -c -r '.data[] | select(.name | contains("'$USER_BASE'")) | .id'`
-    echo TF_VAR_compartment_ocid=$TF_VAR_compartment_ocid
-
-    if [ "$TF_VAR_compartment_ocid" != "" ]; then
-      sed -i "s&compartment_ocid=\"__TO_FILL__\"&compartment_ocid=\"$TF_VAR_compartment_ocid\"&" $PROJECT_DIR/terraform.tfvars
-      echo "TF_VAR_compartment_ocid stored in terraform.tfvars"
-    fi  
-
-    export TF_VAR_vcn_ocid=`oci network vcn list --compartment-id $TF_VAR_compartment_ocid | jq -c -r '.data[].id'`
-    echo TF_VAR_vcn_ocid=$TF_VAR_vcn_ocid  
-    if [ "$TF_VAR_vcn_ocid" != "" ]; then
-      sed -i "s&vcn_ocid=\"__TO_FILL__\"&vcn_ocid=\"$TF_VAR_vcn_ocid\"&" $PROJECT_DIR/terraform.tfvars
-      echo "TF_VAR_vcn_ocid stored in terraform.tfvars"
-    fi  
-
-    export TF_VAR_subnet_ocid=`oci network subnet list --compartment-id $TF_VAR_compartment_ocid | jq -c -r '.data[].id'`
-    echo TF_VAR_subnet_ocid=$TF_VAR_subnet_ocid  
-    if [ "$TF_VAR_subnet_ocid" != "" ]; then
-      sed -i "s&web_subnet_ocid=\"__TO_FILL__\"&web_subnet_ocid=\"$TF_VAR_subnet_ocid\"&" $PROJECT_DIR/terraform.tfvars
-      sed -i "s&app_subnet_ocid=\"__TO_FILL__\"&app_subnet_ocid=\"$TF_VAR_subnet_ocid\"&" $PROJECT_DIR/terraform.tfvars
-      sed -i "s&db_subnet_ocid=\"__TO_FILL__\"&db_subnet_ocid=\"$TF_VAR_subnet_ocid\"&" $PROJECT_DIR/terraform.tfvars
-      echo "TF_VAR_subnet_ocid stored in terraform.tfvars"
-      # Set the real variables such that the first "build" works too.
-      export TF_VAR_web_subnet_ocid=$TF_VAR_subnet_ocid
-      export TF_VAR_app_subnet_ocid=$TF_VAR_subnet_ocid
-      export TF_VAR_db_subnet_ocid=$TF_VAR_subnet_ocid
-    fi  
-    sed -i "s&license_model=\"__TO_FILL__\"&license_model=\"LICENSE_INCLUDED\"&" $PROJECT_DIR/terraform.tfvars
-    
-    # LiveLabs support only E4 Shapes
-    sed -i '/compartment_ocid=/a\instance_shape="VM.Standard.E4.Flex"' $PROJECT_DIR/terraform.tfvars
-    export TF_VAR_instance_shape=VM.Standard.E4.Flex
-  fi
+    if [ "${TF_VAR_license_model:-}" = __TO_FILL__ ]; then
+      set_lab_tfvar license_model LICENSE_INCLUDED || return 1
+    fi
+    if [[ -z "${TF_VAR_instance_shape:-}" || "$TF_VAR_instance_shape" == __TO_FILL__ ]]; then
+      set_lab_tfvar instance_shape VM.Standard.E4.Flex || return 1
+    fi
+    echo "LiveLabs network settings saved to terraform.tfvars"
+  fi  
 }
 
 # -- lunalab -----------------------------------------------------------------
 lunalab() {
-  if [ "$USER" == "luna.user" ]; then  
-     export SUPPRESS_LABEL_WARNING=True  
-     if grep -q 'compartment_ocid="__TO_FILL__"' $PROJECT_DIR/terraform.tfvars; then    
-      echo "LunaLab - Luna User detected"
-      export TF_VAR_compartment_ocid=$OCI_COMPARTMENT_OCID
-      sed -i "s&compartment_ocid=\"__TO_FILL__\"&compartment_ocid=\"$TF_VAR_compartment_ocid\"&" $PROJECT_DIR/terraform.tfvars     
-      export TF_VAR_instance_shape="VM.Standard.E5.Flex"
-      sed -i '/compartment_ocid=/a\instance_shape="VM.Standard.E5.Flex"' $PROJECT_DIR/terraform.tfvars     
-      export TF_VAR_no_policy="true"      
-      sed -i '/compartment_ocid=/a\no_policy="true"' $PROJECT_DIR/terraform.tfvars
-    fi    
-  fi 
+  [ "$USER" = luna.user ] || return 0
+  export SUPPRESS_LABEL_WARNING=True
+  if [[ "${TF_VAR_compartment_ocid:-}" == __TO_FILL__ && -n "${OCI_COMPARTMENT_OCID:-}" ]]; then
+    echo "LunaLab - Luna User detected"
+    set_lab_tfvar instance_shape VM.Standard.E5.Flex || return 1
+    set_lab_tfvar no_policy true || return 1
+    set_lab_tfvar compartment_ocid "$OCI_COMPARTMENT_OCID" || return 1
+  fi
 }
 
 # -- create_deployment_in_apigw ----------------------------------------------
